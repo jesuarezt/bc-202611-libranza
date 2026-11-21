@@ -1,0 +1,26 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Datos y artefactos (nunca al repo)
+data/raw/*
+data/processed/*
+models/*
+reports/*
+!**/.gitkeep
+
+# Secretos y entorno local
+.env
+.env.*
+!.env.example
+
+# Notebooks / IDE
+.ipynb_checkpoints/
+.vscode/
