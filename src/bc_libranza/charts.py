@@ -139,20 +139,40 @@ def stacked_100(
             insidetextanchor="middle",
             hovertemplate="%{x}: %{y:.1%}<extra>" + str(level) + "</extra>",
         )
-    fig.update_layout(title=title, barmode="stack", bargap=0.15, uniformtext_minsize=11)
+    fig.update_layout(
+        title=title, barmode="stack", bargap=0.15, uniformtext_minsize=10, uniformtext_mode="hide"
+    )
     fig.update_xaxes(type="category")
     fig.update_yaxes(tickformat=".0%", range=[0, 1])
     return fig
 
 
 def stacked_bars(
-    df: pd.DataFrame, x: str, stack: str, value: str, title: str, y_title: str = ""
+    df: pd.DataFrame,
+    x: str,
+    stack: str,
+    value: str,
+    title: str,
+    y_title: str = "",
+    total_format: str = ",.0f",
 ) -> go.Figure:
-    """Columnas apiladas en valores absolutos (p. ej. desembolsos por mes y producto)."""
+    """Columnas apiladas en valores absolutos con el total escrito sobre cada columna."""
     fig = go.Figure()
     for i, level in enumerate(sorted(df[stack].unique())):
         part = df[df[stack] == level]
         fig.add_bar(x=part[x], y=part[value], name=str(level), marker_color=SERIES[i % len(SERIES)])
+    totals = df.groupby(x, sort=False)[value].sum()
+    fig.add_scatter(
+        x=totals.index,
+        y=totals.values,
+        mode="text",
+        texttemplate=f"%{{y:{total_format}}}",
+        textposition="top center",
+        textfont={"size": 10, "color": BRAND["navy"]},
+        showlegend=False,
+        hoverinfo="skip",
+        cliponaxis=False,
+    )
     fig.update_layout(title=title, barmode="stack", bargap=0.2)
     fig.update_xaxes(type="category")
     fig.update_yaxes(title_text=y_title)
@@ -243,11 +263,13 @@ def lines(
     title: str,
     y_format: str = ".0%",
     highlight: set[str] | None = None,
+    end_labels: bool = True,
+    label_format: str | None = None,
 ) -> go.Figure:
     """Una línea por serie (curvas S, hazard por MOB); `highlight` resalta series en rojo.
 
     Con más series que la paleta base usa un degradado (antiguas claras → recientes oscuras),
-    natural para cosechas.
+    natural para cosechas. `end_labels` escribe el último valor de cada serie al final de la línea.
     """
     groups = list(df.sort_values(x).groupby(series, sort=True))
     palette = (
@@ -259,12 +281,19 @@ def lines(
     for i, (name, part) in enumerate(groups):
         is_hot = highlight is not None and str(name) in highlight
         color = BRAND["negative"] if is_hot else palette[i]
+        label = (
+            [""] * (len(part) - 1) + [f"%{{y:{label_format or y_format}}}"] if end_labels else None
+        )
         fig.add_scatter(
             x=part[x],
             y=part[y],
             name=str(name),
-            mode="lines",
+            mode="lines+text" if end_labels else "lines",
             line={"color": color, "width": 3 if is_hot else 2},
+            texttemplate=label,
+            textposition="middle right",
+            textfont={"color": color, "size": 11},
+            cliponaxis=False,
         )
     fig.update_layout(title=title)
     fig.update_yaxes(tickformat=y_format)
@@ -317,12 +346,15 @@ def tornado(
             name=name,
             marker_color=color,
             customdata=data[col],
+            texttemplate=f"%{{customdata:{value_format}}}",
+            textposition="outside",
+            cliponaxis=False,
             hovertemplate=f"%{{y}}: %{{customdata:{value_format}}}<extra>{name}</extra>",
         )
     fig.add_vline(x=base, line_color=BRAND["navy"], line_width=1)
     fig.update_layout(title=title, barmode="overlay")
     fig.update_xaxes(tickformat=value_format, showgrid=True, gridcolor=BRAND["grid"])
-    fig.update_yaxes(showgrid=False, ticksuffix="  ")
+    fig.update_yaxes(showgrid=False, ticksuffix="        ")
     return fig
 
 
@@ -354,6 +386,46 @@ def sankey(flows: pd.DataFrame, source: str, target: str, value: str, title: str
         )
     )
     fig.update_layout(title=title)
+    return fig
+
+
+def scatter_labeled(
+    df: pd.DataFrame,
+    x: str,
+    y: str,
+    label: str,
+    title: str,
+    x_title: str,
+    y_title: str,
+    x_format: str = ".0%",
+    y_format: str = ".0%",
+    size: str | None = None,
+) -> go.Figure:
+    """Dispersión con etiqueta por punto (p. ej. cosechas); `size` escala el tamaño del punto."""
+    sizes = 12 if size is None else (df[size] / df[size].max() * 38 + 8)
+    fig = go.Figure(
+        go.Scatter(
+            x=df[x],
+            y=df[y],
+            mode="markers+text",
+            text=df[label],
+            textposition=[
+                "top center" if i % 2 == 0 else "bottom center"
+                for i in df[y].rank(method="first").astype(int)
+            ],
+            marker={
+                "size": sizes,
+                "color": BRAND["primary"],
+                "opacity": 0.85,
+                "line": {"color": "white", "width": 1},
+            },
+        )
+    )
+    fig.update_layout(title=title, showlegend=False)
+    fig.update_xaxes(
+        title_text=x_title, tickformat=x_format, showgrid=True, gridcolor=BRAND["grid"]
+    )
+    fig.update_yaxes(title_text=y_title, tickformat=y_format)
     return fig
 
 
@@ -392,21 +464,37 @@ def choropleth_departments(
     risk: bool = False,
     value_format: str = ",.0f",
 ) -> go.Figure:
-    """Mapa por departamento; `dept_code` = código DANE de 2 dígitos (texto)."""
+    """Mapa por departamento; `dept_code` = código DANE de 2 dígitos (texto).
+
+    Todos los departamentos se dibujan como croquis (gris claro, borde oscuro); los que traen
+    dato en `df` se colorean encima. Así ningún departamento desaparece del mapa.
+    """
     geojson = json.loads(GEOJSON_DEPARTMENTS.read_text(encoding="latin-1"))
+    all_codes = [feature["properties"]["DPTO"] for feature in geojson["features"]]
+    border = {"marker_line_color": "#4A5361", "marker_line_width": 0.5}
     fig = go.Figure(
         go.Choropleth(
             geojson=geojson,
             featureidkey="properties.DPTO",
-            locations=df[dept_code],
-            z=df[value],
-            colorscale=SCALE_RISK if risk else SCALE_VOLUME,
-            marker_line_color="white",
-            marker_line_width=0.6,
-            colorbar={"thickness": 12, "outlinewidth": 0, "tickformat": value_format},
+            locations=all_codes,
+            z=[0] * len(all_codes),
+            colorscale=[[0, "#F1F3F6"], [1, "#F1F3F6"]],
+            showscale=False,
+            hoverinfo="skip",
+            **border,
         )
     )
-    fig.update_geos(fitbounds="locations", visible=False)
+    fig.add_choropleth(
+        geojson=geojson,
+        featureidkey="properties.DPTO",
+        locations=df[dept_code],
+        z=df[value],
+        colorscale=SCALE_RISK if risk else SCALE_VOLUME,
+        colorbar={"thickness": 12, "outlinewidth": 0, "tickformat": value_format},
+        **border,
+    )
+    # Encuadre de Colombia continental: San Andrés queda fuera para no encoger el mapa.
+    fig.update_geos(visible=False, lonaxis_range=[-79.5, -66.5], lataxis_range=[-4.4, 12.7])
     fig.update_layout(title=title)
     return fig
 
@@ -428,18 +516,42 @@ def add_source(fig: go.Figure, query_name: str) -> go.Figure:
     return fig
 
 
+# Tamaños en px igual al espacio que ocupa la figura en el slide (1280×720), para que las
+# fuentes se vean del mismo tamaño en todas las figuras.
+SIZES = {
+    "full": (SLIDE_WIDTH, SLIDE_HEIGHT),
+    "half": (570, 330),
+    "stack": (690, 255),
+    "tall": (690, 500),
+    "wide": (1168, 430),
+}
+
+
 def save_figure(
     fig: go.Figure,
     name: str,
     formats: tuple[str, ...] = ("svg", "png"),
     out_dir: Path = FIGURES_DIR,
+    size: str = "full",
 ) -> list[Path]:
-    """Exporta la figura en vectorial (svg/pdf) y raster a alta resolución (png)."""
+    """Exporta la figura en vectorial (svg) y raster a alta resolución (png).
+
+    `size`: "full" (un gráfico por slide), "half" (dos lado a lado), "stack" (dos apilados)
+    o "tall" (uno solo junto a texto).
+    """
+    width, height = SIZES[size]
+    if size != "full":
+        fig.update_layout(
+            font_size=11,
+            title_font_size=13,
+            legend_font_size=10,
+            margin={"l": 50, "r": 15, "t": 62, "b": 35},
+        )
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for fmt in formats:
         path = out_dir / f"{name}.{fmt}"
         scale = 3 if fmt == "png" else 1
-        fig.write_image(path, width=SLIDE_WIDTH, height=SLIDE_HEIGHT, scale=scale)
+        fig.write_image(path, width=width, height=height, scale=scale)
         paths.append(path)
     return paths

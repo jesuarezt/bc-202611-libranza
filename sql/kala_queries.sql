@@ -1,6 +1,7 @@
 -- =============================================================================
 -- Caso Head of Data — Kala Tech · Diagnóstico de cartera y recaudo
--- Consultas que sustentan cada cifra de la presentación (BigQuery Standard SQL).
+-- Consultas que sustentan cada cifra de la presentación (BigQuery Standard SQL),
+-- numeradas en el orden en que aparecen en la presentación.
 -- Tabla: kalaplatform-reporting.external_share.test_head_of_data
 --
 -- Convenciones comunes (se repiten dentro de cada consulta para que corra sola):
@@ -72,7 +73,21 @@ SELECT
 FROM corte;
 
 
--- name: Q02_serie_cartera
+-- name: Q02_originacion_mensual
+-- Responde: ¿cuánto y qué se origina cada mes?
+-- Métricas por mes de desembolso y producto: créditos = COUNT(*), monto = Σ loan_amount.
+-- Filtros: ninguno. Corte: toda la tabla.
+SELECT
+  FORMAT_DATE('%Y-%m', DATE(TIMESTAMP(origination_date)))   AS cosecha,
+  SPLIT(loan_number, '-')[OFFSET(0)]                        AS producto,
+  COUNT(*)                                                  AS creditos,
+  SUM(loan_amount)                                          AS monto_desembolsado
+FROM `kalaplatform-reporting.external_share.test_head_of_data`
+GROUP BY cosecha, producto
+ORDER BY cosecha, producto;
+
+
+-- name: Q03_serie_cartera
 -- Responde: ¿cómo ha evolucionado el saldo y la mora mes a mes?
 -- Métricas por cierre de mes (MONTH_END + LATEST_MONTH_END, sin duplicados):
 --   saldo_capital = Σ bal_principal; par30 / par90 como en Q01.
@@ -93,20 +108,6 @@ FROM panel
 WHERE bal_date >= DATE '2025-01-31'
 GROUP BY bal_date
 ORDER BY bal_date;
-
-
--- name: Q03_originacion_mensual
--- Responde: ¿cuánto y qué se origina cada mes?
--- Métricas por mes de desembolso y producto: créditos = COUNT(*), monto = Σ loan_amount.
--- Filtros: ninguno. Corte: toda la tabla.
-SELECT
-  FORMAT_DATE('%Y-%m', DATE(TIMESTAMP(origination_date)))   AS cosecha,
-  SPLIT(loan_number, '-')[OFFSET(0)]                        AS producto,
-  COUNT(*)                                                  AS creditos,
-  SUM(loan_amount)                                          AS monto_desembolsado
-FROM `kalaplatform-reporting.external_share.test_head_of_data`
-GROUP BY cosecha, producto
-ORDER BY cosecha, producto;
 
 
 -- name: Q04_cosechas_mora30
@@ -240,7 +241,22 @@ GROUP BY estado_recaudo, bucket_mora
 ORDER BY estado_recaudo, bucket_mora;
 
 
--- name: Q08_pagadurias
+-- name: Q08_vida_mesada_por_edad
+-- Responde: ¿el riesgo de fallecimiento se concentra por edad?
+-- Métrica por tramo de edad al desembolso: tasa_fallecido = créditos 'fallecido' ÷ créditos.
+-- Filtros: ninguno. Corte: estado actual de reason_for_delinquency.
+SELECT
+  CASE WHEN applicant_age < 70 THEN '1. Menos de 70'
+       WHEN applicant_age < 80 THEN '2. 70 a 79'
+       ELSE '3. 80 o más' END                                      AS tramo_edad,
+  COUNT(*)                                                         AS creditos,
+  AVG(IF(reason_for_delinquency = 'fallecido', 1, 0))              AS tasa_fallecido
+FROM `kalaplatform-reporting.external_share.test_head_of_data`
+GROUP BY tramo_edad
+ORDER BY tramo_edad;
+
+
+-- name: Q09_pagadurias
 -- Responde: ¿qué pagadurías concentran la mora?
 -- Métricas por pagaduría al corte 2026-07-31 (pagadurías con >= 50 créditos en el corte):
 --   creditos; saldo_capital; pct_saldo = saldo ÷ saldo total de la cartera;
@@ -270,7 +286,24 @@ HAVING COUNT(*) >= 50
 ORDER BY saldo_capital DESC;
 
 
--- name: Q09_perfil_riesgo_tramos
+-- name: Q10_judicial_por_tipo_y_pagaduria
+-- Responde: ¿qué tipo de caso judicial pesa en cada pagaduría?
+-- Métricas por pagaduría (las 5 con más créditos; el resto agrupado en 'Otras'), estado actual:
+--   tasa_embargo / tasa_insolvencia / tasa_descuento_judicial = créditos en ese estado ÷ créditos.
+-- Filtros: todos los créditos de la tabla.
+SELECT
+  IF(applicant_pension_fund IN ('Colpensiones', 'Cremil', 'Fopep', 'Casur', 'Fiduprevisora'),
+     applicant_pension_fund, 'Otras')                                    AS pagaduria,
+  COUNT(*)                                                               AS creditos,
+  AVG(IF(reason_for_delinquency = 'embargo', 1, 0))                      AS tasa_embargo,
+  AVG(IF(reason_for_delinquency = 'insolvente', 1, 0))                   AS tasa_insolvencia,
+  AVG(IF(reason_for_delinquency = 'descuento_voluntario', 1, 0))         AS tasa_descuento_judicial
+FROM `kalaplatform-reporting.external_share.test_head_of_data`
+GROUP BY pagaduria
+ORDER BY creditos DESC;
+
+
+-- name: Q11_perfil_riesgo_tramos
 -- Responde: ¿qué se veía en la originación que anticipaba el problema?
 -- Métrica por variable × tramo (tramos fijos, deterministas):
 --   tasa_judicial = créditos en embargo/insolvente/descuento_voluntario ÷ créditos del tramo;
@@ -355,50 +388,89 @@ GROUP BY variable, tramo
 ORDER BY variable, tramo;
 
 
--- name: Q10_gini_score_buro
--- Responde: ¿qué tan bien ordena el score de buró a los créditos que terminan mal?
--- Métrica: Gini = 2·AUC − 1, con AUC de Mann-Whitney (rangos promedio en empates).
---   Se ordena de más riesgoso a menos riesgoso (score bajo = más riesgo).
---   Malo = judicial (embargo/insolvente/descuento_voluntario) o mora90 (>= 90 días al corte).
--- Filtros: cohorte madura (desembolso <= 2026-01-31); score >= 150 (excluye códigos).
-WITH base AS (
+-- name: Q12_hazard_por_segmento
+-- Responde: ¿cuándo se rompe un crédito, y cambia según la pagaduría?
+-- Métricas por segmento (Total cartera / Cremil y Casur / Resto de pagadurías) y MOB t (1–18):
+--   en_riesgo = créditos que no habían llegado a 90+ antes de t y seguían observados en t;
+--   eventos = créditos que llegan por primera vez a mora >= 90 en t;
+--   hazard = eventos ÷ en_riesgo; mora90_acumulada = 1 − Π(1 − hazard) (Kaplan-Meier).
+-- Créditos sin evento quedan censurados en su último MOB observado.
+-- Filtros: cierres MONTH_END + LATEST_MONTH_END sin duplicados; MOB >= 1.
+WITH panel AS (
+  SELECT DISTINCT
+    t.loan_number,
+    IF(t.applicant_pension_fund IN ('Cremil', 'Casur'), 'Cremil y Casur', 'Resto de pagadurías') AS segmento,
+    DATE_DIFF(DATE_TRUNC(b.bal_date, MONTH),
+              DATE_TRUNC(DATE(TIMESTAMP(t.origination_date)), MONTH), MONTH) AS mob,
+    b.pdp_daysPastDue
+  FROM `kalaplatform-reporting.external_share.test_head_of_data` AS t,
+       UNNEST(t.monthly_balances) AS b
+  WHERE b.balance_type_v2 IN ('MONTH_END', 'LATEST_MONTH_END')
+),
+duracion AS (
   SELECT
-    SAFE_CAST(t.buro_risk_score AS INT64) AS score,
-    IF(t.reason_for_delinquency IN ('embargo', 'insolvente', 'descuento_voluntario'), 1, 0) AS judicial,
-    (SELECT IF(MAX(b.pdp_daysPastDue) >= 90, 1, 0)
-       FROM UNNEST(t.monthly_balances) AS b
-       WHERE b.balance_type_v2 = 'LATEST_MONTH_END') AS mora90
-  FROM `kalaplatform-reporting.external_share.test_head_of_data` AS t
-  WHERE DATE(TIMESTAMP(t.origination_date)) <= DATE '2026-01-31'
-    AND SAFE_CAST(t.buro_risk_score AS INT64) >= 150
+    loan_number,
+    ANY_VALUE(segmento)                                            AS segmento,
+    COALESCE(MIN(IF(pdp_daysPastDue >= 90, mob, NULL)), MAX(mob)) AS t_fin,
+    MIN(IF(pdp_daysPastDue >= 90, mob, NULL)) IS NOT NULL          AS evento
+  FROM panel
+  WHERE mob >= 1
+  GROUP BY loan_number
 ),
-largo AS (
-  SELECT score, 'judicial' AS evento, judicial AS malo FROM base
-  UNION ALL
-  SELECT score, 'mora90' AS evento, mora90 AS malo FROM base
+por_segmento AS (
+  SELECT seg AS segmento, t_fin, evento
+  FROM duracion, UNNEST([segmento, 'Total cartera']) AS seg
 ),
-filas AS (
-  SELECT evento, score, malo,
-         ROW_NUMBER() OVER (PARTITION BY evento ORDER BY score DESC) AS fila
-  FROM largo
-),
-rangos AS (
-  SELECT evento, malo,
-         (MIN(fila) OVER (PARTITION BY evento, score) + MAX(fila) OVER (PARTITION BY evento, score)) / 2 AS rango
-  FROM filas
+tabla AS (
+  SELECT
+    d.segmento,
+    mes                                    AS mob,
+    COUNTIF(d.t_fin >= mes)                AS en_riesgo,
+    COUNTIF(d.t_fin = mes AND d.evento)    AS eventos
+  FROM UNNEST(GENERATE_ARRAY(1, 18)) AS mes
+  CROSS JOIN por_segmento AS d
+  GROUP BY d.segmento, mes
 )
 SELECT
-  evento,
-  COUNTIF(malo = 1)                                                         AS malos,
-  COUNTIF(malo = 0)                                                         AS buenos,
-  2 * ((SUM(IF(malo = 1, rango, 0)) - COUNTIF(malo = 1) * (COUNTIF(malo = 1) + 1) / 2)
-       / (COUNTIF(malo = 1) * COUNTIF(malo = 0))) - 1                       AS gini
-FROM rangos
-GROUP BY evento
-ORDER BY evento;
+  segmento,
+  mob,
+  en_riesgo,
+  eventos,
+  SAFE_DIVIDE(eventos, en_riesgo)                                                       AS hazard,
+  1 - EXP(SUM(LN(1 - SAFE_DIVIDE(eventos, en_riesgo)))
+          OVER (PARTITION BY segmento ORDER BY mob))                                     AS mora90_acumulada
+FROM tabla
+ORDER BY segmento, mob;
 
 
--- name: Q11_reglas_originacion
+-- name: Q13_buckets_por_mob
+-- Responde: ¿cómo se reparte la mora de los créditos vivos según su edad?
+-- Métrica por MOB (1–18) × bucket de mora: créditos con saldo de capital > 0 en ese cierre.
+--   La participación de cada bucket = créditos del bucket ÷ créditos vivos del MOB.
+-- Filtros: cierres MONTH_END + LATEST_MONTH_END sin duplicados; créditos con saldo > 0.
+WITH panel AS (
+  SELECT DISTINCT
+    t.loan_number,
+    DATE_DIFF(DATE_TRUNC(b.bal_date, MONTH),
+              DATE_TRUNC(DATE(TIMESTAMP(t.origination_date)), MONTH), MONTH) AS mob,
+    b.Delinquency_bucket,
+    b.bal_principal
+  FROM `kalaplatform-reporting.external_share.test_head_of_data` AS t,
+       UNNEST(t.monthly_balances) AS b
+  WHERE b.balance_type_v2 IN ('MONTH_END', 'LATEST_MONTH_END')
+)
+SELECT
+  mob,
+  Delinquency_bucket AS bucket_mora,
+  COUNT(*)           AS creditos_vivos
+FROM panel
+WHERE mob BETWEEN 1 AND 18
+  AND bal_principal > 0
+GROUP BY mob, bucket_mora
+ORDER BY mob, bucket_mora;
+
+
+-- name: Q14_reglas_originacion
 -- Responde: ¿qué regla de originación evita más pérdida sacrificando menos volumen?
 -- Métricas por regla, sobre la cohorte madura (desembolso <= 2026-01-31):
 --   pct_creditos = créditos que la regla habría rechazado ÷ créditos;
@@ -406,6 +478,7 @@ ORDER BY evento;
 --   pct_judicial_evitado = casos judiciales en la regla ÷ casos judiciales totales;
 --   pct_saldo_mora90_evitado = saldo con mora >= 90 al corte en la regla ÷ total;
 --   tasa_judicial_segmento = casos judiciales ÷ créditos dentro de la regla;
+--   tasa_judicial_resto = casos judiciales ÷ créditos fuera de la regla;
 --   monto_no_originado = Σ loan_amount de los créditos que la regla habría rechazado;
 --   saldo_mora90_evitado = Σ saldo de capital con mora >= 90 al corte de esos créditos.
 -- Buró sin obligaciones de Kala. Umbrales redondos fijados de antemano (no optimizados).
@@ -441,6 +514,7 @@ SELECT
   SUM(IF(aplica, judicial, 0)) / SUM(judicial)                                AS pct_judicial_evitado,
   SUM(IF(aplica, COALESCE(saldo_mora90, 0), 0)) / SUM(COALESCE(saldo_mora90, 0)) AS pct_saldo_mora90_evitado,
   SAFE_DIVIDE(SUM(IF(aplica, judicial, 0)), COUNTIF(aplica))                  AS tasa_judicial_segmento,
+  SAFE_DIVIDE(SUM(judicial) - SUM(IF(aplica, judicial, 0)), COUNT(*) - COUNTIF(aplica)) AS tasa_judicial_resto,
   SUM(judicial) / COUNT(*)                                                    AS tasa_judicial_cohorte,
   SUM(IF(aplica, loan_amount, 0))                                             AS monto_no_originado,
   SUM(IF(aplica, COALESCE(saldo_mora90, 0), 0))                               AS saldo_mora90_evitado,
@@ -450,53 +524,84 @@ GROUP BY regla
 ORDER BY regla;
 
 
--- name: Q12_hazard_mora90
--- Responde: ¿cuándo se rompe un crédito?
--- Métricas por MOB t (1–18):
---   en_riesgo = créditos que no habían llegado a 90+ antes de t y seguían observados en t;
---   eventos = créditos que llegan por primera vez a mora >= 90 en t;
---   hazard = eventos ÷ en_riesgo; mora90_acumulada = 1 − Π(1 − hazard) (Kaplan-Meier).
--- Créditos sin evento quedan censurados en su último MOB observado.
--- Filtros: cierres MONTH_END + LATEST_MONTH_END sin duplicados; MOB >= 1.
-WITH panel AS (
-  SELECT DISTINCT
-    t.loan_number,
-    DATE_DIFF(DATE_TRUNC(b.bal_date, MONTH),
-              DATE_TRUNC(DATE(TIMESTAMP(t.origination_date)), MONTH), MONTH) AS mob,
-    b.pdp_daysPastDue
-  FROM `kalaplatform-reporting.external_share.test_head_of_data` AS t,
-       UNNEST(t.monthly_balances) AS b
-  WHERE b.balance_type_v2 IN ('MONTH_END', 'LATEST_MONTH_END')
-),
-duracion AS (
+-- name: Q15_judicial_por_genero_y_edad
+-- Responde: ¿el riesgo judicial se concentra en un perfil identificable al originar?
+-- Métrica por género × tramo de edad: tasa_judicial = créditos en embargo/insolvente/
+--   descuento_voluntario ÷ créditos. Filtros: cohorte madura (desembolso <= 2026-01-31).
+--   Género vacío o nulo = 'Sin dato'.
+SELECT
+  CASE applicant_gender WHEN 'F' THEN 'Mujer' WHEN 'M' THEN 'Hombre' ELSE 'Sin dato' END AS genero,
+  CASE WHEN applicant_age < 56 THEN '1. Menos de 56' WHEN applicant_age < 67 THEN '2. 56 a 66'
+       WHEN applicant_age < 75 THEN '3. 67 a 74' WHEN applicant_age < 83 THEN '4. 75 a 82'
+       ELSE '5. 83 o más' END                                                         AS tramo_edad,
+  COUNT(*)                                                                            AS creditos,
+  AVG(IF(reason_for_delinquency IN ('embargo', 'insolvente', 'descuento_voluntario'), 1, 0)) AS tasa_judicial
+FROM `kalaplatform-reporting.external_share.test_head_of_data`
+WHERE DATE(TIMESTAMP(origination_date)) <= DATE '2026-01-31'
+GROUP BY genero, tramo_edad
+ORDER BY genero, tramo_edad;
+
+
+-- name: Q16_gini_por_variable
+-- Responde: ¿qué tan bien ordena cada dato de originación a los créditos que terminan mal?
+-- Métrica: Gini = 2·AUC − 1 (AUC de Mann-Whitney, rangos promedio en empates), por variable y
+--   evento. Cada variable se orienta en su dirección de riesgo: score bajo, edad baja, mesada alta,
+--   más deuda total, más deuda en mora y más castigadas = más riesgo.
+--   Malo = judicial (embargo/insolvente/descuento_voluntario) o mora90 (>= 90 días al corte).
+-- Filtros: cohorte madura (desembolso <= 2026-01-31). Score >= 150; buró sin obligaciones de
+--   Kala; variables de buró solo para créditos con obligaciones en buró.
+WITH base AS (
   SELECT
-    loan_number,
-    COALESCE(MIN(IF(pdp_daysPastDue >= 90, mob, NULL)), MAX(mob)) AS t_fin,
-    MIN(IF(pdp_daysPastDue >= 90, mob, NULL)) IS NOT NULL          AS evento
-  FROM panel
-  WHERE mob >= 1
-  GROUP BY loan_number
+    IF(t.reason_for_delinquency IN ('embargo', 'insolvente', 'descuento_voluntario'), 1, 0) AS judicial,
+    (SELECT IF(MAX(b.pdp_daysPastDue) >= 90, 1, 0)
+       FROM UNNEST(t.monthly_balances) AS b
+       WHERE b.balance_type_v2 = 'LATEST_MONTH_END')                       AS mora90,
+    -CAST(IF(SAFE_CAST(t.buro_risk_score AS INT64) >= 150,
+             SAFE_CAST(t.buro_risk_score AS INT64), NULL) AS FLOAT64)     AS score_buro,
+    -CAST(t.applicant_age AS FLOAT64)                                      AS edad,
+    t.applicant_pension_income                                             AS mesada,
+    (SELECT CAST(SUM(o.total_debt) AS FLOAT64) FROM UNNEST(t.outstanding_loans) AS o
+       WHERE UPPER(o.lender_name) NOT LIKE '%KALA%')                       AS deuda_total_buro,
+    (SELECT CAST(SUM(o.total_delinquent_debt) AS FLOAT64) FROM UNNEST(t.outstanding_loans) AS o
+       WHERE UPPER(o.lender_name) NOT LIKE '%KALA%')                       AS deuda_mora_buro,
+    (SELECT IF(COUNT(*) = 0, NULL, CAST(COUNTIF(o.account_status = '06' OR o.is_charged_off) AS FLOAT64))
+       FROM UNNEST(t.outstanding_loans) AS o
+       WHERE UPPER(o.lender_name) NOT LIKE '%KALA%')                       AS castigadas_buro
+  FROM `kalaplatform-reporting.external_share.test_head_of_data` AS t
+  WHERE DATE(TIMESTAMP(t.origination_date)) <= DATE '2026-01-31'
 ),
-tabla AS (
-  SELECT
-    mes AS mob,
-    COUNTIF(d.t_fin >= mes)                AS en_riesgo,
-    COUNTIF(d.t_fin = mes AND d.evento)    AS eventos
-  FROM UNNEST(GENERATE_ARRAY(1, 18)) AS mes
-  CROSS JOIN duracion AS d
-  GROUP BY mes
+largo AS (
+  SELECT evento, malo, variable, riesgo
+  FROM (
+    SELECT 'judicial' AS evento, judicial AS malo, * EXCEPT (judicial, mora90) FROM base
+    UNION ALL
+    SELECT 'mora90', mora90, * EXCEPT (judicial, mora90) FROM base
+  )
+  UNPIVOT (riesgo FOR variable IN (score_buro, edad, mesada, deuda_total_buro, deuda_mora_buro,
+                                   castigadas_buro))
+),
+rangos AS (
+  -- Rango promedio en empates = (primer rango + último rango) / 2, con el último rango
+  -- obtenido del orden inverso: n + 1 − RANK descendente.
+  SELECT evento, variable, malo,
+         (RANK() OVER (PARTITION BY evento, variable ORDER BY riesgo)
+          + COUNT(*) OVER (PARTITION BY evento, variable) + 1
+          - RANK() OVER (PARTITION BY evento, variable ORDER BY riesgo DESC)) / 2 AS rango
+  FROM largo
 )
 SELECT
-  mob,
-  en_riesgo,
-  eventos,
-  SAFE_DIVIDE(eventos, en_riesgo)                                                     AS hazard,
-  1 - EXP(SUM(LN(1 - SAFE_DIVIDE(eventos, en_riesgo))) OVER (ORDER BY mob))           AS mora90_acumulada
-FROM tabla
-ORDER BY mob;
+  evento,
+  variable,
+  COUNTIF(malo = 1)                                                         AS malos,
+  COUNTIF(malo = 0)                                                         AS buenos,
+  2 * ((SUM(IF(malo = 1, rango, 0)) - COUNTIF(malo = 1) * (COUNTIF(malo = 1) + 1) / 2)
+       / (COUNTIF(malo = 1) * COUNTIF(malo = 0))) - 1                       AS gini
+FROM rangos
+GROUP BY evento, variable
+ORDER BY evento, gini DESC;
 
 
--- name: Q13_calidad_datos
+-- name: Q17_calidad_datos
 -- Responde: ¿qué tan confiable es la información y qué reglas de limpieza se aplican?
 -- Una fila por chequeo (en orden fijo) con su conteo; denominador = 29.048 créditos salvo que se indique.
 SELECT orden, chequeo, valor FROM (
@@ -543,22 +648,8 @@ FROM `kalaplatform-reporting.external_share.test_head_of_data`
 )
 ORDER BY orden;
 
--- name: Q14_vida_mesada_por_edad
--- Responde: ¿el riesgo de fallecimiento se concentra por edad?
--- Métrica por tramo de edad al desembolso: tasa_fallecido = créditos 'fallecido' ÷ créditos.
--- Filtros: ninguno. Corte: estado actual de reason_for_delinquency.
-SELECT
-  CASE WHEN applicant_age < 70 THEN '1. Menos de 70'
-       WHEN applicant_age < 80 THEN '2. 70 a 79'
-       ELSE '3. 80 o más' END                                      AS tramo_edad,
-  COUNT(*)                                                         AS creditos,
-  AVG(IF(reason_for_delinquency = 'fallecido', 1, 0))              AS tasa_fallecido
-FROM `kalaplatform-reporting.external_share.test_head_of_data`
-GROUP BY tramo_edad
-ORDER BY tramo_edad;
 
-
--- name: Q15_cartera_por_departamento
+-- name: Q18_cartera_por_departamento
 -- Responde: ¿dónde está la cartera y dónde está la mora?
 -- Métricas por departamento al corte 2026-07-31: creditos; saldo_capital; par90 (como en Q01).
 -- Ciudad → departamento: cruce exacto del texto original de applicant_city contra el mapeo

@@ -1,7 +1,8 @@
 """Presentación 16:9 con identidad Kala: se arma en HTML y Chrome la imprime a PDF.
 
-Cada slide declara su `source` (consulta del .sql) y se muestra al pie: trazabilidad visible.
+Cada slide declara su `source` (consultas del .sql) y se muestra al pie: trazabilidad visible.
 Las cifras se pasan ya formateadas desde los resultados de las consultas (ver fmt.py).
+`chapter` es la línea de capítulo sobre el título: guía al lector por la historia.
 """
 
 import base64
@@ -13,10 +14,12 @@ from pathlib import Path
 import pandas as pd
 
 from bc_libranza.charts import BRAND
-from bc_libranza.config import DECK_DIR
+from bc_libranza.config import DECK_DIR, ROOT
 
 CHROME = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
-FOOTER = "Kala · Diagnóstico de cartera y recaudo"
+LOGO = ROOT / "assets" / "brand" / "kala_wordmark.svg"
+LOGO_WHITE = ROOT / "assets" / "brand" / "kala_wordmark_blanco.svg"
+FOOTER = "Diagnóstico de cartera y recaudo · Comité Directivo"
 
 
 @dataclass
@@ -32,6 +35,13 @@ class SectionSlide:
 
 
 @dataclass
+class AgendaSlide:
+    title: str
+    items: list[tuple[str, str]]  # (pregunta, respuesta corta)
+    source: str = ""
+
+
+@dataclass
 class Kpi:
     value: str
     label: str
@@ -43,14 +53,32 @@ class KpiSlide:
     kpis: list[Kpi]
     source: str
     takeaway: str = ""
+    chapter: str = ""
+    points: list[str] = field(default_factory=list)  # decisiones, en tarjetas
 
 
 @dataclass
-class ChartSlide:
+class ChartsSlide:
+    """Uno o dos gráficos que cierran una idea, con su lectura en tarjetas al pie."""
+
     title: str  # la conclusión, no la descripción del gráfico
-    figure: Path
+    figures: list[Path]
     source: str
-    bullets: list[str] = field(default_factory=list)
+    insights: list[str] = field(default_factory=list)
+    chapter: str = ""
+
+
+@dataclass
+class ProposalSlide:
+    """Propuesta con su evidencia (gráficos), por qué sí, riesgos y el impacto esperado."""
+
+    title: str
+    figures: list[Path]
+    pros: list[str]
+    cons: list[str]
+    source: str
+    impact: Kpi | None = None
+    chapter: str = ""
 
 
 @dataclass
@@ -58,6 +86,7 @@ class TextSlide:
     title: str
     bullets: list[str]
     source: str = ""
+    chapter: str = ""
 
 
 @dataclass
@@ -65,47 +94,94 @@ class TableSlide:
     title: str
     table: pd.DataFrame
     source: str
+    chapter: str = ""
+    style: str = ""  # "" normal · "compact" para tablas largas · "large" para pocas filas
 
 
-Slide = TitleSlide | SectionSlide | KpiSlide | ChartSlide | TextSlide | TableSlide
+Slide = (
+    TitleSlide
+    | SectionSlide
+    | AgendaSlide
+    | KpiSlide
+    | ChartsSlide
+    | ProposalSlide
+    | TextSlide
+    | TableSlide
+)
 
 _CSS = f"""
 @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
 @page {{ size: 1280px 720px; margin: 0; }}
 * {{ box-sizing: border-box; margin: 0; padding: 0; }}
 body {{ font-family: Poppins, 'Segoe UI', Arial, sans-serif; color: {BRAND["navy"]}; }}
-.slide {{ width: 1280px; height: 720px; padding: 56px 64px 48px; position: relative;
+.slide {{ width: 1280px; height: 720px; padding: 40px 56px 44px; position: relative;
   overflow: hidden; page-break-after: always; background: white; }}
-.slide h1 {{ font-size: 30px; font-weight: 600; line-height: 1.25; max-width: 1100px; }}
-.slide h1::after {{ content: ''; display: block; width: 56px; height: 4px; margin-top: 14px;
+.logo {{ position: absolute; top: 36px; right: 56px; height: 22px; }}
+.kicker {{ font-size: 12px; font-weight: 600; letter-spacing: 1.6px; text-transform: uppercase;
+  color: {BRAND["primary"]}; margin-bottom: 8px; }}
+.slide h1 {{ font-size: 25px; font-weight: 600; line-height: 1.25; max-width: 1040px; }}
+.slide h1::after {{ content: ''; display: block; width: 48px; height: 4px; margin-top: 12px;
   background: {BRAND["primary"]}; border-radius: 2px; }}
 .cover {{ background: {BRAND["navy"]}; color: white; display: flex; flex-direction: column;
-  justify-content: center; }}
-.cover h1 {{ font-size: 46px; max-width: 900px; }}
+  justify-content: center; padding-left: 80px; }}
+.cover .big-logo {{ height: 48px; margin-bottom: 56px; align-self: flex-start; }}
+.cover h1 {{ font-size: 44px; max-width: 900px; }}
 .cover h1::after {{ background: {BRAND["light"]}; }}
-.cover p, .section p {{ font-size: 20px; margin-top: 18px; opacity: .85; }}
+.cover p {{ font-size: 18px; margin-top: 18px; opacity: .85; max-width: 900px; }}
 .section {{ background: {BRAND["light"]}; display: flex; flex-direction: column;
-  justify-content: center; }}
-.kpis {{ display: flex; gap: 24px; margin-top: 56px; }}
-.kpi {{ flex: 1; background: {BRAND["light"]}; border-radius: 16px; padding: 32px 28px; }}
-.kpi .v {{ font-size: 40px; font-weight: 700; color: {BRAND["primary"]}; }}
-.kpi .l {{ font-size: 16px; margin-top: 10px; line-height: 1.4; }}
-.takeaway {{ margin-top: 40px; font-size: 20px; font-weight: 500; }}
-.chart {{ display: flex; gap: 32px; margin-top: 24px; align-items: center; }}
-.chart img {{ width: 100%; max-height: 520px; object-fit: contain; }}
-.chart.with-notes img {{ width: 72%; }}
-ul {{ list-style: none; margin-top: 28px; }}
-li {{ font-size: 19px; line-height: 1.45; margin-bottom: 14px; padding-left: 22px;
+  justify-content: center; padding-left: 80px; }}
+.section h1 {{ font-size: 36px; }}
+.section p {{ font-size: 18px; margin-top: 16px; max-width: 860px; }}
+.agenda {{ margin-top: 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }}
+.agenda .item {{ border: 1px solid #E6ECF2; border-radius: 14px; padding: 20px 22px; }}
+.agenda .n {{ font-size: 13px; font-weight: 700; color: {BRAND["primary"]}; }}
+.agenda .q {{ font-size: 19px; font-weight: 600; margin: 6px 0 8px; }}
+.agenda .a {{ font-size: 15px; line-height: 1.45; color: #34465A; }}
+.kpis {{ display: flex; gap: 22px; margin-top: 40px; }}
+.kpi {{ flex: 1; background: {BRAND["light"]}; border-radius: 16px; padding: 28px 26px; }}
+.kpi .v {{ font-size: 38px; font-weight: 700; color: {BRAND["primary"]}; }}
+.kpi .l {{ font-size: 15px; margin-top: 8px; line-height: 1.4; }}
+.takeaway {{ margin-top: 26px; font-size: 19px; font-weight: 500; line-height: 1.45; }}
+.points-title {{ margin-top: 30px; font-size: 13px; font-weight: 700; letter-spacing: 1.4px;
+  text-transform: uppercase; color: {BRAND["primary"]}; }}
+.points {{ display: flex; gap: 16px; margin-top: 10px; }}
+.point {{ flex: 1; border: 1px solid #E6ECF2; border-left: 4px solid {BRAND["primary"]};
+  border-radius: 10px; padding: 12px 14px; font-size: 14px; line-height: 1.42; }}
+.figs {{ display: flex; gap: 24px; margin-top: 18px; justify-content: space-between; }}
+.figs img {{ width: 570px; height: 330px; }}
+.figs.one img {{ width: 100%; height: 430px; object-fit: contain; }}
+.insights {{ display: flex; gap: 16px; margin-top: 18px; }}
+.insight {{ flex: 1; background: {BRAND["light"]}; border-radius: 12px; padding: 13px 16px;
+  font-size: 14px; line-height: 1.42; }}
+.proposal {{ display: grid; grid-template-columns: 690px 1fr; gap: 26px; margin-top: 16px; }}
+.proposal .stack img {{ width: 690px; height: 255px; display: block; margin-bottom: 8px; }}
+.proposal .stack.one img {{ height: 518px; }}
+.impact {{ background: {BRAND["navy"]}; color: white; border-radius: 12px; padding: 14px 18px;
+  margin-bottom: 12px; }}
+.impact .v {{ font-size: 26px; font-weight: 700; }}
+.impact .l {{ font-size: 13px; opacity: .9; margin-top: 2px; line-height: 1.35; }}
+.box {{ border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; }}
+.box h3 {{ font-size: 13px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+  margin-bottom: 6px; }}
+.box ul {{ margin: 0; }} .box li {{ font-size: 13px; line-height: 1.38; margin-bottom: 5px; }}
+.box.pro {{ background: #EAF4EE; }} .box.pro h3 {{ color: #2F7A50; }}
+.box.pro li::before {{ background: {BRAND["positive"]}; }}
+.box.con {{ background: #FDECEB; }} .box.con h3 {{ color: #B53432; }}
+.box.con li::before {{ background: {BRAND["negative"]}; }}
+ul {{ list-style: none; margin-top: 24px; }}
+li {{ font-size: 18px; line-height: 1.45; margin-bottom: 12px; padding-left: 20px;
   position: relative; }}
-li::before {{ content: ''; position: absolute; left: 0; top: 11px; width: 8px; height: 8px;
+li::before {{ content: ''; position: absolute; left: 0; top: .62em; width: 7px; height: 7px;
   border-radius: 50%; background: {BRAND["primary"]}; }}
-.chart ul {{ margin-top: 0; }} .chart li {{ font-size: 16px; }}
-table {{ border-collapse: collapse; margin-top: 24px; font-size: 14px; width: 100%; }}
-th {{ background: {BRAND["navy"]}; color: white; text-align: left; padding: 10px 12px;
+table {{ border-collapse: collapse; margin-top: 22px; font-size: 13.5px; width: 100%; }}
+th {{ background: {BRAND["navy"]}; color: white; text-align: left; padding: 9px 12px;
   font-weight: 500; }}
-td {{ padding: 7px 12px; border-bottom: 1px solid #E6ECF2; }}
-.foot {{ position: absolute; left: 64px; right: 64px; bottom: 22px; display: flex;
-  justify-content: space-between; font-size: 11px; color: {BRAND["neutral"]}; }}
+td {{ padding: 7px 12px; border-bottom: 1px solid #E6ECF2; vertical-align: top; }}
+table.compact {{ font-size: 11.5px; margin-top: 16px; }} table.compact td {{ padding: 4px 10px; }}
+table.large {{ font-size: 16px; margin-top: 30px; }} table.large td {{ padding: 16px 14px; }}
+table.large th {{ padding: 12px 14px; }}
+.foot {{ position: absolute; left: 56px; right: 56px; bottom: 18px; display: flex;
+  justify-content: space-between; font-size: 10.5px; color: {BRAND["neutral"]}; }}
 """
 
 
@@ -117,19 +193,38 @@ def _bullets(items: list[str]) -> str:
     return "<ul>" + "".join(f"<li>{_e(i)}</li>" for i in items) + "</ul>" if items else ""
 
 
-def _image(path: Path) -> str:
+def _src(path: Path) -> str:
     mime = "image/svg+xml" if path.suffix == ".svg" else "image/png"
-    data = base64.b64encode(path.read_bytes()).decode()
-    return f'<img src="data:{mime};base64,{data}" alt="">'
+    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"
+
+
+def _images(paths: list[Path]) -> str:
+    return "".join(f'<img src="{_src(p)}" alt="">' for p in paths)
+
+
+def _head(title: str, chapter: str) -> str:
+    kicker = f'<div class="kicker">{_e(chapter)}</div>' if chapter else ""
+    return f'<img class="logo" src="{_src(LOGO)}" alt="kala">{kicker}<h1>{_e(title)}</h1>'
 
 
 def _body(slide: Slide) -> tuple[str, str, str]:
     """(clase css, contenido, fuente) de cada tipo de slide."""
     match slide:
         case TitleSlide():
-            return "cover", f"<h1>{_e(slide.title)}</h1><p>{_e(slide.subtitle)}</p>", ""
+            content = (
+                f'<img class="big-logo" src="{_src(LOGO_WHITE)}" alt="kala">'
+                f"<h1>{_e(slide.title)}</h1><p>{_e(slide.subtitle)}</p>"
+            )
+            return "cover", content, ""
         case SectionSlide():
             return "section", f"<h1>{_e(slide.title)}</h1><p>{_e(slide.subtitle)}</p>", ""
+        case AgendaSlide():
+            items = "".join(
+                f'<div class="item"><div class="n">{i:02d}</div><div class="q">{_e(q)}</div>'
+                f'<div class="a">{_e(a)}</div></div>'
+                for i, (q, a) in enumerate(slide.items, start=1)
+            )
+            return "", _head(slide.title, "") + f'<div class="agenda">{items}</div>', slide.source
         case KpiSlide():
             cards = "".join(
                 f'<div class="kpi"><div class="v">{_e(k.value)}</div>'
@@ -137,37 +232,70 @@ def _body(slide: Slide) -> tuple[str, str, str]:
                 for k in slide.kpis
             )
             takeaway = f'<p class="takeaway">{_e(slide.takeaway)}</p>' if slide.takeaway else ""
-            return (
-                "",
-                f'<h1>{_e(slide.title)}</h1><div class="kpis">{cards}</div>{takeaway}',
-                (slide.source),
-            )
-        case ChartSlide():
-            css = "chart with-notes" if slide.bullets else "chart"
+            points = "".join(f'<div class="point">{_e(p)}</div>' for p in slide.points)
+            if points:
+                points = (
+                    '<div class="points-title">Qué proponemos</div>'
+                    f'<div class="points">{points}</div>'
+                )
             content = (
-                f'<h1>{_e(slide.title)}</h1><div class="{css}">'
-                f"{_image(slide.figure)}{_bullets(slide.bullets)}</div>"
+                _head(slide.title, slide.chapter)
+                + f'<div class="kpis">{cards}</div>{takeaway}{points}'
+            )
+            return "", content, slide.source
+        case ChartsSlide():
+            css = "figs one" if len(slide.figures) == 1 else "figs"
+            cards = "".join(f'<div class="insight">{_e(i)}</div>' for i in slide.insights)
+            content = (
+                _head(slide.title, slide.chapter)
+                + f'<div class="{css}">{_images(slide.figures)}</div>'
+                + (f'<div class="insights">{cards}</div>' if cards else "")
+            )
+            return "", content, slide.source
+        case ProposalSlide():
+            stack = "stack one" if len(slide.figures) == 1 else "stack"
+            impact = (
+                f'<div class="impact"><div class="v">{_e(slide.impact.value)}</div>'
+                f'<div class="l">{_e(slide.impact.label)}</div></div>'
+                if slide.impact
+                else ""
+            )
+            right = (
+                impact
+                + f'<div class="box pro"><h3>Por qué sí</h3>{_bullets(slide.pros)}</div>'
+                + f'<div class="box con"><h3>Riesgos y límites</h3>{_bullets(slide.cons)}</div>'
+            )
+            content = (
+                _head(slide.title, slide.chapter)
+                + f'<div class="proposal"><div class="{stack}">{_images(slide.figures)}</div>'
+                + f"<div>{right}</div></div>"
             )
             return "", content, slide.source
         case TextSlide():
-            return "", f"<h1>{_e(slide.title)}</h1>{_bullets(slide.bullets)}", slide.source
+            return "", _head(slide.title, slide.chapter) + _bullets(slide.bullets), slide.source
         case TableSlide():
-            table = slide.table.to_html(index=False, border=0, escape=True)
-            return "", f"<h1>{_e(slide.title)}</h1>{table}", slide.source
+            table = slide.table.to_html(index=False, border=0, escape=True, classes=slide.style)
+            return "", _head(slide.title, slide.chapter) + table, slide.source
     raise TypeError(f"Tipo de slide no soportado: {type(slide).__name__}")
+
+
+def sources(slides: list[Slide]) -> list[tuple[int, str, str]]:
+    """(nº de slide, título, consultas) de cada slide con cifras: base de la trazabilidad."""
+    rows = []
+    for number, slide in enumerate(slides, start=1):
+        source = getattr(slide, "source", "")
+        if source:
+            rows.append((number, slide.title, source))
+    return rows
 
 
 def render_html(slides: list[Slide]) -> str:
     pages = []
     for number, slide in enumerate(slides, start=1):
-        css, content, source = _body(slide)
+        css, content, _ = _body(slide)
         foot = ""
         if css not in ("cover", "section"):
-            source_text = f"Fuente: {_e(source)} (kala_queries.sql)" if source else ""
-            foot = (
-                f'<div class="foot"><span>{source_text}</span>'
-                f"<span>{FOOTER} · {number}</span></div>"
-            )
+            foot = f'<div class="foot"><span>{FOOTER}</span><span>{number}</span></div>'
         pages.append(f'<section class="slide {css}">{content}{foot}</section>')
     return (
         f'<!doctype html><html lang="es"><head><meta charset="utf-8"><style>{_CSS}</style>'

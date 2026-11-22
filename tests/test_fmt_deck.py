@@ -19,11 +19,14 @@ def test_render_html_escapes_and_shows_sources(tmp_path: Path):
     slides = [
         deck.TitleSlide("Diagnóstico", "Comité"),
         deck.KpiSlide("Cartera <hoy>", [deck.Kpi("$ 1,2 mil M", "Saldo")], source="Q01"),
-        deck.ChartSlide("Conclusión", figure, source="Q02", bullets=["a & b"]),
+        deck.ChartsSlide("Conclusión", [figure, figure], source="Q02", insights=["a & b"]),
+        deck.ProposalSlide("P", [figure], pros=["sí"], cons=["no"], source="Q04"),
         deck.TableSlide("Tabla", pd.DataFrame({"x": [1]}), source="Q03"),
     ]
     page = deck.render_html(slides)
-    assert page.count('class="slide') == 4
+    assert page.count('class="slide') == 5
     assert "Cartera &lt;hoy&gt;" in page and "a &amp; b" in page
-    assert "Fuente: Q02 (kala_queries.sql)" in page
+    assert "Fuente:" not in page  # la trazabilidad va en el anexo, no en el pie
+    assert deck.sources(slides)[1] == (3, "Conclusión", "Q02")
+    assert "Por qué sí" in page and "Riesgos y límites" in page
     assert "data:image/svg+xml;base64," in page
