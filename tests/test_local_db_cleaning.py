@@ -46,3 +46,30 @@ def test_exclusion_where_only_uses_excluding_rules():
 
 def test_flags_sql_uses_bigquery_dialect():
     assert "SAFE_CAST(buro_risk_score AS INT64)" in cleaning.flags_sql()
+
+
+def test_to_duckdb_translates_bigquery_dialect():
+    sql = local_db.to_duckdb(
+        "SELECT SAFE_CAST(x AS INT64), FORMAT('%s|%t', a, b) "
+        "FROM `kalaplatform-reporting.external_share.test_head_of_data`"
+    )
+    assert "TRY_CAST" in sql and "%t" not in sql
+    assert '"kalaplatform-reporting"."external_share"."test_head_of_data"' in sql
+
+
+def test_query_runs_bigquery_sql_against_local_table(tmp_path):
+    import pandas as pd
+
+    parquet = tmp_path / "t.parquet"
+    pd.DataFrame(
+        {
+            "loan_number": [1, 2],
+            "monthly_balances": [[{"saldo": 1}], [{"saldo": 2}]],
+            "outstanding_loans": [[{"deuda": 1}], [{"deuda": 2}]],
+        }
+    ).to_parquet(parquet)
+    con = local_db.connect(parquet)
+    df = local_db.query(
+        "SELECT COUNT(*) AS n FROM `kalaplatform-reporting.external_share.test_head_of_data`", con
+    )
+    assert df["n"].iloc[0] == 2

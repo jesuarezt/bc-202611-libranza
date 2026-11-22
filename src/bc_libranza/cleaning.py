@@ -11,6 +11,8 @@ from typing import Literal
 import duckdb
 import pandas as pd
 
+from bc_libranza.local_db import to_duckdb
+
 
 @dataclass(frozen=True)
 class Rule:
@@ -60,11 +62,6 @@ CANDIDATE_RULES: tuple[Rule, ...] = (
 )
 
 
-def to_duckdb(condition: str) -> str:
-    """Traduce las funciones BigQuery usadas en las reglas a su equivalente DuckDB."""
-    return condition.replace("SAFE_CAST(", "TRY_CAST(").replace(" AS INT64)", " AS BIGINT)")
-
-
 def audit(
     con: duckdb.DuckDBPyConnection,
     rules: tuple[Rule, ...] = CANDIDATE_RULES,
@@ -77,8 +74,10 @@ def audit(
     rows = []
     for rule in rules:
         n, amount = con.execute(
-            f"SELECT COUNT(*), COALESCE(SUM(loan_amount), 0) FROM {relation} "
-            f"WHERE COALESCE({to_duckdb(rule.condition)}, FALSE)"
+            to_duckdb(
+                f"SELECT COUNT(*), COALESCE(SUM(loan_amount), 0) FROM {relation} "
+                f"WHERE COALESCE({rule.condition}, FALSE)"
+            )
         ).fetchone()
         rows.append(
             {

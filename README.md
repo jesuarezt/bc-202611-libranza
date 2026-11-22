@@ -25,16 +25,29 @@ uv run python -m bc_libranza.bq Q00_verificacion_acceso --refresh   # verifica a
 | 2. Laboratorio | notebooks `01`–`09` (DuckDB local); resumen en `docs/laboratorio.md` | Hallazgos, reglas de limpieza, modelos, validación, PCA/MCA |
 | 3. Consulta oficial | bloque `-- name: Qxx` en `sql/kala_queries.sql` | Cifra rastreable |
 | 4. Una consulta | `uv run python -m bc_libranza.bq Qxx --refresh` | Resultado desde BigQuery |
-| 5. Entregables | `uv run python scripts/build_all.py --refresh` | `reports/entrega/`: PDF, PPTX editable, `.sql`, índice de consultas y guion |
+| 5. Entregables | `uv run python scripts/build_all.py --refresh` | `reports/entrega/`: PDF, PPTX editable, `.sql`, índice de consultas y guion; `reports/entrega/drive/`: PDF, PPTX y `.sql` compacto |
+| 6. Consultas en local | notebook `10_consultas_en_vivo` o `uv run python -m bc_libranza.local_db Qxx` | Cualquier consulta en sintaxis BigQuery, sin BigQuery |
 
 Calidad: `uv run ruff check .` · `uv run pytest`.
+
+### Consultas en local (sin BigQuery)
+
+`local_db` registra el extracto con el nombre de la tabla de BigQuery y traduce cada consulta a DuckDB
+con sqlglot. Una consulta escrita para BigQuery corre en local sin edición, y al revés. Las 20
+consultas de `sql/kala_queries.sql` dan el mismo resultado en ambos; la única diferencia conocida es
+`APPROX_QUANTILES`, que es aproximado en BigQuery y exacto en local.
+
+```python
+from bc_libranza import local_db
+local_db.query("SELECT COUNT(*) FROM `kalaplatform-reporting.external_share.test_head_of_data`")
+```
 
 ## Módulos (`src/bc_libranza/`)
 
 | Módulo | Para qué |
 |---|---|
 | `bq`, `sql_catalog`, `config` | Conexión BigQuery (OAuth), ejecución de consultas nombradas, caché |
-| `extract`, `local_db` | Descarga a parquet; vistas DuckDB `loans`, `balances`, `bureau` |
+| `extract`, `local_db` | Descarga a parquet; consultas en dialecto BigQuery sobre DuckDB y vistas `loans`, `balances`, `bureau` |
 | `cleaning` | Reglas de calidad (auditar/marcar/excluir) en SQL BigQuery |
 | `metrics`, `survival` | Gini/KS/WoE-IV, Lorenz/HHI; hazard y Kaplan-Meier por MOB |
 | `features`, `multivariate` | Variables de originación y matriz del modelo; MCA con suplementarias |
