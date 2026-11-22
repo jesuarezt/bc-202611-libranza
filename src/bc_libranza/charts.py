@@ -1,6 +1,7 @@
 """Tema visual corporativo para Plotly y exportación de figuras para el deck.
 
-La paleta es provisional (neutra): se reemplaza por los colores de Kala en BRAND.
+Colores tomados de la app de Kala (azul de acción, azul marino de titulares,
+fondo azul claro y rojo de alertas). Tipografía de la app: Poppins.
 """
 
 from pathlib import Path
@@ -11,16 +12,18 @@ import plotly.io as pio
 from bc_libranza.config import FIGURES_DIR
 
 BRAND = {
-    "primary": "#1B3A5C",
-    "accent": "#E07A1F",
-    "positive": "#2E8B57",
-    "negative": "#C0392B",
-    "neutral": "#8C96A3",
-    "text": "#1F2933",
-    "grid": "#E5E8EC",
+    "primary": "#166ED6",
+    "navy": "#052946",
+    "light": "#D6ECFF",
+    "negative": "#F74C4A",
+    "positive": "#5FAB7F",
+    "neutral": "#8A94A3",
+    "text": "#052946",
+    "grid": "#E6ECF2",
 }
-FONT_FAMILY = "Arial"
-SERIES = [BRAND["primary"], BRAND["accent"], "#4F7CAC", "#9BB7D4", BRAND["neutral"]]
+FONT_FAMILY = "Poppins, Segoe UI, Arial"
+# Secuencia azul de marca; el rojo se reserva para resaltar el problema, no como serie.
+SERIES = [BRAND["navy"], BRAND["primary"], "#6FA8E8", "#B9D7F7", BRAND["neutral"]]
 
 # Tamaño de una figura a ancho completo de slide 16:9.
 SLIDE_WIDTH, SLIDE_HEIGHT = 1200, 560
