@@ -203,9 +203,7 @@ def _state(r: R) -> list[deck.Slide]:
         chapter=CH1,
         insights=[
             f"El saldo pasó de {fmt.cop(last['saldo_hace_12_meses'])} a {fmt.cop(last['saldo_capital'])} en un año: "
-            f"+{growth_pct} (gráfico derecho)",
-            f"Cada barra es lo desembolsado en el mes; el récord fue {fmt.month(by_month.idxmax())} con "
-            f"{fmt.cop(by_month.max() * 1e9)}",
+            f"+{growth_pct}",
             f"En total hemos prestado {fmt.cop(foto['monto_desembolsado'])} en "
             f"{fmt.integer(foto['creditos_desembolsados'])} créditos",
         ],
@@ -215,7 +213,8 @@ def _state(r: R) -> list[deck.Slide]:
             f"{_decimal(last['saldo_capital'] / last['saldo_hace_12_meses'])} en un año.",
             "Las barras (gráfico izquierdo) muestran cuánto se desembolsó cada mes, en miles de millones de pesos; "
             "el color separa libranza nueva y compra de cartera.",
-            "Desde el récord de enero de 2026 los desembolsos bajan mes a mes; la compra de cartera pierde peso.",
+            f"El récord fue {fmt.month(by_month.idxmax())} con {fmt.cop(by_month.max() * 1e9)} desembolsados; desde "
+            "entonces los desembolsos bajan mes a mes y la compra de cartera pierde peso.",
         ],
     )
     par = serie.melt(
@@ -253,9 +252,10 @@ def _state(r: R) -> list[deck.Slide]:
         source="Q01, Q03, Q04",
         chapter=CH1,
         insights=[
-            f"Más de 30 días: {fmt.pct(foto['par30'])} del saldo · más de 90 días: {fmt.pct(foto['par90'])}",
+            f"Más de 30 días de atraso: {fmt.pct(foto['par30'])} del saldo",
+            f"Más de 90 días: {fmt.pct(foto['par90'])} de los {fmt.cop(foto['saldo_capital'])} de saldo = "
+            f"{fmt.cop(foto['saldo_mora_90'])}",
             "Sube porque la cartera madura: la mora aparece desde el tercer mes",
-            "Indicador clave: % del saldo con más de 90 días de atraso",
         ],
         notes=[
             "Mora de más de 90 días (PAR90) = saldo de capital de los créditos con más de 90 días de atraso ÷ "
@@ -390,9 +390,9 @@ def _problem(r: R) -> list[deck.Slide]:
         insights=[
             f"De cada $100 con más de 90 días de mora, ${pesos} son de créditos con embargo, insolvencia o "
             "alimentos (barra del centro)",
-            f"Esos casos son solo el {fmt.pct(jud['pct_saldo'])} de la cartera (barra izquierda)",
+            f"Esos casos son solo el {fmt.pct(jud['pct_saldo'])} de la cartera",
             f"Entre el {fmt.pct(share90[judicial_states].min(), 0)} y el {fmt.pct(share90[judicial_states].max(), 0)} "
-            f"de esos créditos ya pasa de 90 días; con el descuento al día, el {fmt.pct(share90['incorporado'], 0)} (tabla)",
+            f"de esos créditos ya pasa de 90 días; con el descuento al día, el {fmt.pct(share90['incorporado'], 0)}",
         ],
         notes=[
             "Casos judiciales = embargo, insolvencia o descuento judicial por alimentos. Según el diccionario de "
@@ -580,6 +580,7 @@ def _problem(r: R) -> list[deck.Slide]:
 def _plan(r: R, first_slide: int) -> list[deck.Slide]:
     """Propuestas, hoja de ruta y decisión. `first_slide` = número del slide de la Propuesta 1."""
     actual, target, excluded = _meta(r)
+    foto = _q(r, "Q01_foto_cartera").iloc[0]
     rules = _q(r, "Q15_reglas_originacion")
     b = rules.set_index("regla").iloc[1]
     d = rules.set_index("regla").iloc[3]
@@ -675,7 +676,8 @@ def _plan(r: R, first_slide: int) -> list[deck.Slide]:
         ],
         impact=deck.Kpi(
             fmt.cop(causa.loc[JUDICIAL, "saldo_mora_90"]),
-            "de saldo con más de 90 días de mora está hoy en créditos con caso judicial",
+            f"de los {fmt.cop(foto['saldo_mora_90'])} con más de 90 días de mora son casos judiciales "
+            f"({fmt.pct(causa.loc[JUDICIAL, 'pct_saldo_mora_90'], 0)})",
         ),
         source="Q07, Q08",
         chapter=CH3,
@@ -771,7 +773,7 @@ def _plan(r: R, first_slide: int) -> list[deck.Slide]:
                     fmt.pct(actual),
                     fmt.pct(target),
                     f"Slide {s1} · Q14",
-                    "Piloto en 30 días",
+                    "Por definir",
                 ),
                 (
                     "2. Consulta judicial previa",
@@ -779,7 +781,7 @@ def _plan(r: R, first_slide: int) -> list[deck.Slide]:
                     fmt.pct(rate),
                     fmt.pct(b["tasa_judicial_resto"]),
                     f"Slide {s1} · Q15",
-                    "60 días",
+                    "Por definir",
                 ),
                 (
                     "3. Modelo de riesgo propio",
@@ -787,7 +789,7 @@ def _plan(r: R, first_slide: int) -> list[deck.Slide]:
                     fmt.pct(gi.loc["score_buro", "gini"], 0),
                     f"> {fmt.pct(gi.loc[best_var, 'gini'], 0)}",
                     f"Slide {s3} · Q16",
-                    "90 días",
+                    "Por definir",
                 ),
                 (
                     "4. Tablero de control",
@@ -795,7 +797,7 @@ def _plan(r: R, first_slide: int) -> list[deck.Slide]:
                     fmt.integer(qi.loc[9]),
                     "0",
                     f"Slide {s4} · Q17",
-                    "90 días",
+                    "Por definir",
                 ),
             ],
             columns=["Propuesta", "Indicador", "Hoy", "Meta", "De dónde sale", "Cuándo"],
@@ -807,21 +809,39 @@ def _plan(r: R, first_slide: int) -> list[deck.Slide]:
             f"Meta 2: hoy el {fmt.pct(rate)} de los créditos con 6+ meses tiene caso judicial; la meta es llevarlo al "
             f"{fmt.pct(b['tasa_judicial_resto'])} que tiene la cartera fuera del segmento de riesgo (consulta Q15, "
             "'fuera de la regla').",
-            "Orden: la alerta es la de menor esfuerzo y mayor impacto; el tablero permite medir las demás.",
+            "Orden sugerido: la alerta es la de menor esfuerzo y mayor impacto; el tablero permite medir las demás.",
+            "Los plazos quedan por definir: dependen de validaciones con Riesgo, Operaciones, Legal y Tecnología.",
         ],
     )
     ask = deck.TextSlide(
         "Lo que le pedimos hoy al Comité",
         [
-            "Aprobar un piloto de 3 meses de la alerta de originación para Cremil y Casur.",
+            "Aprobar un piloto de la alerta de originación para Cremil y Casur.",
             "Autorizar la consulta de procesos judiciales para ese segmento.",
             "Asignar el equipo para el modelo de riesgo propio y el tablero de control.",
-            f"Revisar en 90 días contra la meta: mora de más de 90 días al mes 12 de {fmt.pct(actual)} a {fmt.pct(target)}.",
+            f"Acordar los plazos y hacer seguimiento a la meta: mora de más de 90 días al mes 12 de {fmt.pct(actual)} "
+            f"a {fmt.pct(target)}.",
         ],
         source="Q14",
         chapter=CH3,
     )
-    return [p1, p2, p3, p4, roadmap, ask]
+    questions = deck.TextSlide(
+        "Preguntas para construir el plan con el Comité",
+        [
+            "¿Cuánto volumen estamos dispuestos a ceder por cada punto de mora que evitemos?",
+            "Para el segmento de riesgo, ¿preferimos rechazar o ajustar plazo, monto o precio?",
+            "¿Podemos acceder a la tasa, el costo de fondeo y las solicitudes rechazadas para medir rentabilidad "
+            "y entrenar el modelo propio?",
+            "¿Qué relación tenemos hoy con Cremil y Casur para anticipar embargos y descuentos judiciales?",
+            "¿Quién será el dueño de la meta de mora y del tablero de control?",
+            "¿Cómo reportamos hoy la calidad de la cartera a los inversionistas de la titularización?",
+        ],
+        chapter=CH3,
+        notes=[
+            "Preguntas abiertas para definir juntos los plazos, el apetito de riesgo y los responsables."
+        ],
+    )
+    return [p1, p2, p3, p4, roadmap, ask, questions]
 
 
 # --------------------------------------------------------------------------- anexos
