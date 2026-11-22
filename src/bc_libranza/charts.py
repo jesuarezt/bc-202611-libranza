@@ -32,6 +32,7 @@ SERIES = [BRAND["navy"], BRAND["primary"], "#6FA8E8", "#B9D7F7", BRAND["neutral"
 BUCKET_COLORS = ["#B9D7F7", "#6FA8E8", "#F9B4A6", "#F7826F", BRAND["negative"]]
 SCALE_VOLUME = [[0, "#F3F8FE"], [1, BRAND["navy"]]]
 SCALE_RISK = [[0, "#FFF5F4"], [1, BRAND["negative"]]]
+SCALE_DIVERGING = [[0, BRAND["negative"]], [0.5, "#FFFFFF"], [1, BRAND["primary"]]]
 
 SLIDE_WIDTH, SLIDE_HEIGHT = 1200, 560
 GEOJSON_DEPARTMENTS = ROOT / "assets" / "geo" / "departamentos.geo.json"
@@ -233,14 +234,20 @@ def heatmap(
     title: str,
     risk: bool = False,
     text_format: str = ".1%",
+    diverging: bool = False,
 ) -> go.Figure:
-    """Matriz anotada (cosecha × MOB, pagaduría × causa, roll rates). Índice = filas."""
+    """Matriz anotada (cosecha × MOB, pagaduría × causa, roll rates). Índice = filas.
+
+    `diverging` usa rojo–blanco–azul centrado en 0 (correlaciones, cargas de PCA).
+    """
+    scale = SCALE_DIVERGING if diverging else SCALE_RISK if risk else SCALE_VOLUME
     fig = go.Figure(
         go.Heatmap(
             z=matrix.values,
             x=[str(c) for c in matrix.columns],
             y=[str(i) for i in matrix.index],
-            colorscale=SCALE_RISK if risk else SCALE_VOLUME,
+            colorscale=scale,
+            zmid=0 if diverging else None,
             texttemplate=f"%{{z:{text_format}}}",
             textfont={"size": 11},
             xgap=2,

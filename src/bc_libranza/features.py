@@ -5,6 +5,7 @@ obligaciones de la propia Kala) y los desenlaces al corte 2026-07-31 (caso judic
 """
 
 import duckdb
+import numpy as np
 import pandas as pd
 
 CUTOFF = pd.Timestamp("2026-07-31")
@@ -59,3 +60,28 @@ def origination_features(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
 def mature(df: pd.DataFrame) -> pd.DataFrame:
     """Cohorte madura: desembolsos hasta ene-2026 (mismo criterio que el .sql)."""
     return df[df["fecha"] <= MATURE_UNTIL].copy()
+
+
+def model_matrix(df: pd.DataFrame, with_gender: bool = False) -> pd.DataFrame:
+    """Variables del modelo en unidades legibles para negocio.
+
+    Edad en décadas, montos en logaritmo (efectos multiplicativos), mora en buró como indicador
+    > $2 M, score en centenas (faltante = mediana), plazo en años. Sin buró = deuda 0.
+    `meses_en_libros` controla el tiempo de exposición; no se conoce al originar, así que se
+    excluye en los modelos predictivos. El género solo se usa como diagnóstico.
+    """
+    x = pd.DataFrame(index=df.index)
+    x["cremil_casur"] = df["cremil_casur"]
+    x["edad_decadas"] = df["edad"] / 10
+    x["log_mesada"] = np.log(df["mesada"])
+    x["log_deuda_total"] = np.log1p(df["deuda_total"].fillna(0).clip(lower=0))
+    x["mora_buro_mas_2M"] = (df["deuda_mora"].fillna(0) > 2_000_000).astype(int)
+    x["castigadas"] = df["n_castigadas"].fillna(0).clip(upper=5)
+    x["score_centenas"] = df["score"].fillna(df["score"].median()) / 100
+    x["cuota_mesada_10pp"] = df["cuota_mesada"] * 10
+    x["plazo_anios"] = df["plazo"] / 12
+    x["compra_cartera"] = (df["producto"] == "CCN").astype(int)
+    x["meses_en_libros"] = df["meses_en_libros"]
+    if with_gender:
+        x["hombre"] = (df["genero"] == "M").astype(int)
+    return x

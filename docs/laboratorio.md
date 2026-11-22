@@ -9,10 +9,13 @@ contar, contrastar y preparar la sustentación.
 | [notebooks/01_perfilado_calidad.ipynb](../notebooks/01_perfilado_calidad.ipynb) | Grano, tipos de corte, productos, estados, reglas de calidad, escalas, eficiencia de recaudo |
 | [notebooks/04_riesgo_originacion.ipynb](../notebooks/04_riesgo_originacion.ipynb) | IV y Gini por variable, tasas por quintil, control dentro de Colpensiones, modelo logístico |
 | [notebooks/07_modelos_explicativos.ipynb](../notebooks/07_modelos_explicativos.ipynb) | Odds ratios ajustados, Cremil/Casur crudo vs ajustado, random forest y gradient boosting con validación temporal, importancia, dependencia parcial, curva de rechazo |
-| `src/bc_libranza/features.py` | Variables de originación por crédito (una sola definición para los notebooks 04 y 07) |
+| [notebooks/08_validacion_supuestos.ipynb](../notebooks/08_validacion_supuestos.ipynb) | Supuestos de la logística (independencia, linealidad del logit, VIF, EPV, influyentes, Hosmer-Lemeshow) y del random forest (sobreajuste, estabilidad, correlación, calibración, deriva) |
+| [notebooks/09_pca_mca.ipynb](../notebooks/09_pca_mca.ipynb) | Correlaciones, PCA sobre variables numéricas y MCA sobre categóricas (gráficos en `reports/figures/lab/`) |
+| `src/bc_libranza/features.py` | Variables de originación y matriz del modelo (una sola definición para los notebooks 04, 07 y 08) |
+| `src/bc_libranza/multivariate.py` | MCA con variables suplementarias |
 | `data/raw/test_head_of_data.parquet` (fuera de git) | Extracto completo; se regenera con `python -m bc_libranza.extract` |
 
-Ambos notebooks están ejecutados (con resultados guardados) y solo muestran agregados.
+Todos los notebooks están ejecutados (con resultados guardados) y solo muestran agregados.
 
 ## 1. Perfilado y calidad (notebook 01)
 
@@ -114,13 +117,58 @@ A igual volumen, un score propio evita **tres veces más casos judiciales** que 
 regla B, siendo una sola condición, captura casi lo mismo que el modelo en su punto: es el primer
 paso correcto y el modelo es la evolución natural (Propuesta 3).
 
-## 5. Hallazgos que cambiaron la historia
+## 5. Validación de supuestos (notebook 08)
+
+**Por qué no se prueban normalidad ni homocedasticidad:** son supuestos de la regresión lineal
+(OLS). En la logística la respuesta es 0/1, los residuos no son normales y la varianza es p(1−p)
+por construcción. Lo que se valida es lo que sí puede invalidar sus conclusiones:
+
+| Supuesto (logística) | Resultado | Veredicto |
+|---|---|---|
+| Independencia | 34% de los créditos comparten perfil con otro (posible mismo pensionado). Con errores agrupados por perfil, nada cambia; agrupando por **mes de desembolso**, deuda total y mora en buró dejan de ser significativas al 5% | Efectos centrales robustos; los de buró, **menos sólidos** |
+| Linealidad del logit (Box-Tidwell) | Lineales: edad, plazo, score. **No lineales: mesada** (p < 0,001) y cuota/mesada (p = 0,04) | Usar mesada por tramos o spline (coincide con el salto en $2 M de Q11) |
+| Multicolinealidad | VIF máximo 1,9 | Sin problema |
+| Eventos por variable | 658 / 11 = 60 (mínimo 10) | Suficiente |
+| Observaciones influyentes | 4,2% con Cook > 4/n. Sin el 1% más influyente, la **dirección** de edad, Cremil/Casur, mesada, plazo y score se mantiene, pero las **magnitudes** cambian (p. ej. mesada 2,0 → 1,4; plazo 1,2 → 1,7) | Leer los odds ratios como orden de magnitud, no como cifra exacta |
+| Calibración (Hosmer-Lemeshow) | χ² = 13,0; p = 0,11 | Bien calibrado |
+
+| Chequeo (random forest) | Resultado | Veredicto |
+|---|---|---|
+| Sobreajuste | Gini 0,74 en entrenamiento, 0,47 OOB, 0,53 en cosechas nuevas | Memoriza, pero generaliza: OOB ≈ prueba |
+| Estabilidad entre semillas | Desviación del Gini de prueba 0,002 | Estable |
+| Estabilidad de la importancia | Mismas 4 variables principales en todas las semillas | Estable |
+| Variables correlacionadas | Mora en buró vs castigadas 0,67; mesada vs deuda total 0,66 | La mora en buró aparece con importancia ~0 porque otras la sustituyen: la importancia no es causalidad |
+| Calibración | Probabilidades infladas por el balanceo de clases | Sirve para ordenar, no como probabilidad |
+| Deriva temporal | Gini 0,54 (2025T4) → 0,50 (2026T1) | Deriva leve: monitorear por cosecha |
+
+**Conclusión:** los supuestos se cumplen razonablemente; los efectos de perfil (edad, mesada,
+pagaduría, plazo) son robustos y los de buró son direccionalmente correctos pero menos precisos.
+Para un score productivo: mesada por tramos, regularización y monitoreo por cosecha.
+
+## 6. Exploración multivariada (notebook 09)
+
+- **Correlaciones:** el buró forma un bloque (mora, castigadas y score bajo entre −0,64 y 0,76); monto y
+  cuota/mesada correlacionan 0,79; la edad se opone al endeudamiento (−0,3 a −0,4).
+- **PCA:** 5 componentes explican el 78% de la varianza. **PC1 (29%) es "presión de deuda"**: más
+  obligaciones, mora y castigos, score bajo y menor edad. El caso judicial pasa de **0,9% en el decil
+  más bajo de PC1 a 10,6% en el más alto**: el riesgo vive casi entero en ese eje. PC2 (19%) es el
+  tamaño del crédito (monto y cuota) y discrimina mucho menos (2,5% → 6,2%).
+- **MCA:** la dimensión 1 opone dos perfiles de cartera: Colpensiones, mayores de 75, mesada < $1,5 M y
+  poca deuda frente a Cremil/Casur, menores de 56, mesada alta y deuda alta. El **caso judicial**
+  (suplementario) cae del lado del segundo perfil, junto a mesada $3–4 M, deuda en buró $60–110 M
+  y mora en buró > $15 M. El género masculino se ubica del mismo lado, pero más cerca del centro que
+  el desenlace.
+- **Implicación:** el riesgo no está disperso en muchas variables; está en un perfil coherente y
+  fácil de describir (joven, mesada alta, muy endeudado y con mora previa). Una regla o un score
+  simple lo capturan, que es lo que muestran la regla B y el scorecard logístico.
+
+## 7. Hallazgos que cambiaron la historia
 
 - Se descartó H1 (pérdida operativa): las causas operativas son el 1% del saldo; las judiciales, el 89% de la mora 90+.
 - Se descartó H3 (el crecimiento deterioró la calidad): la cosecha más grande (2026T1) es la mejor; la calidad sigue a la mezcla de pagadurías.
 - Se confirmó H10 (el score de buró discrimina poco) y apareció un perfil claro: pensionados jóvenes de la fuerza pública con deuda en mora en buró.
 
-## 6. Para profundizar después de la entrega
+## 8. Para profundizar después de la entrega
 
 - Validar la regla B fuera de muestra (por ejemplo, entrenar con cosechas 2025 y probar en 2026T1).
 - Modelo con monotonía (scorecard WoE) y validación temporal; curva de aprobación vs mora.
