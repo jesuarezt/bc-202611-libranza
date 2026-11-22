@@ -504,7 +504,7 @@ ORDER BY segmento, mob;
 --   con hazard = créditos que llegan por primera vez a mora >= 90 en t ÷ créditos en riesgo en t.
 -- Escenarios: 'Cartera actual' (todos los créditos) y 'Sin Cremil/Casur con mora en otras entidades'
 --   (excluye créditos de Cremil o Casur con deuda en mora en buró > $2 M, sin obligaciones de Kala;
---   es el segmento de la regla B de Q16).
+--   es el segmento de la alerta de originación propuesta en Q16).
 --   creditos = créditos del escenario. Es una simulación hacia atrás, no un pronóstico.
 -- Filtros: cierres MONTH_END + LATEST_MONTH_END sin duplicados; MOB >= 1.
 WITH creditos AS (
@@ -512,7 +512,7 @@ WITH creditos AS (
     t.loan_number,
     t.applicant_pension_fund IN ('Cremil', 'Casur')
       AND COALESCE((SELECT SUM(o.total_delinquent_debt) FROM UNNEST(t.outstanding_loans) AS o
-                    WHERE UPPER(o.lender_name) NOT LIKE '%KALA%'), 0) > 2000000 AS segmento_regla_b
+                    WHERE UPPER(o.lender_name) NOT LIKE '%KALA%'), 0) > 2000000 AS segmento_alerta
   FROM `kalaplatform-reporting.external_share.test_head_of_data` AS t
 ),
 panel AS (
@@ -528,7 +528,7 @@ panel AS (
 duracion AS (
   SELECT
     p.loan_number,
-    ANY_VALUE(c.segmento_regla_b)                                     AS segmento_regla_b,
+    ANY_VALUE(c.segmento_alerta)                                      AS segmento_alerta,
     COALESCE(MIN(IF(p.pdp_daysPastDue >= 90, p.mob, NULL)), MAX(p.mob)) AS t_fin,
     MIN(IF(p.pdp_daysPastDue >= 90, p.mob, NULL)) IS NOT NULL          AS evento
   FROM panel AS p
@@ -539,7 +539,7 @@ duracion AS (
 escenarios AS (
   SELECT 'Cartera actual' AS escenario, t_fin, evento FROM duracion
   UNION ALL
-  SELECT 'Sin Cremil/Casur con mora en otras entidades', t_fin, evento FROM duracion WHERE NOT segmento_regla_b
+  SELECT 'Sin Cremil/Casur con mora en otras entidades', t_fin, evento FROM duracion WHERE NOT segmento_alerta
 ),
 tabla AS (
   SELECT
@@ -576,8 +576,9 @@ ORDER BY escenario, mob;
 --   tasa_judicial_resto = casos judiciales ÷ créditos fuera de la regla;
 --   monto_no_originado = Σ loan_amount de los créditos que la regla habría rechazado;
 --   saldo_mora90_evitado = Σ saldo de capital con mora >= 90 al corte de esos créditos.
--- Buró sin obligaciones de Kala. Umbrales redondos fijados de antemano (no optimizados).
--- En la regla D, un score sin dato (código < 150 o no numérico) cuenta como score bajo.
+-- 'mora' = deuda en mora en otras entidades según buró, sin obligaciones de Kala.
+-- Umbrales redondos fijados de antemano (no optimizados).
+-- En la regla de score, un score sin dato (código < 150 o no numérico) cuenta como score bajo.
 WITH madura AS (
   SELECT
     t.loan_amount,
@@ -594,15 +595,18 @@ WITH madura AS (
   WHERE DATE(TIMESTAMP(t.origination_date)) <= DATE '2026-01-31'
 ),
 reglas AS (
-  SELECT 'A. Cremil/Casur y edad < 60' AS regla, *, (es_cremil_casur AND applicant_age < 60) AS aplica FROM madura
+  SELECT 1 AS orden, 'Cremil/Casur menores de 60' AS regla, *,
+    (es_cremil_casur AND applicant_age < 60) AS aplica FROM madura
   UNION ALL
-  SELECT 'B. Cremil/Casur y deuda en mora en buró > $2 M', *, (es_cremil_casur AND deuda_mora_buro > 2000000) FROM madura
+  SELECT 2, 'Propuesta: Cremil/Casur + mora > $2 M', *,
+    (es_cremil_casur AND deuda_mora_buro > 2000000) FROM madura
   UNION ALL
-  SELECT 'C. Deuda en mora en buró > $15 M', *, (deuda_mora_buro > 15000000) FROM madura
+  SELECT 3, 'Mora > $15 M en otras entidades', *, (deuda_mora_buro > 15000000) FROM madura
   UNION ALL
-  SELECT 'D. Score de buró < 375 (referencia)', *, (COALESCE(score, 0) < 375) FROM madura
+  SELECT 4, 'Score de buró < 375 (referencia)', *, (COALESCE(score, 0) < 375) FROM madura
 )
 SELECT
+  orden,
   regla,
   COUNTIF(aplica) / COUNT(*)                                                  AS pct_creditos,
   SUM(IF(aplica, loan_amount, 0)) / SUM(loan_amount)                          AS pct_monto,
@@ -615,8 +619,8 @@ SELECT
   SUM(IF(aplica, COALESCE(saldo_mora90, 0), 0))                               AS saldo_mora90_evitado,
   COUNT(*)                                                                    AS creditos_cohorte
 FROM reglas
-GROUP BY regla
-ORDER BY regla;
+GROUP BY orden, regla
+ORDER BY orden;
 
 
 -- name: Q17_gini_por_variable
