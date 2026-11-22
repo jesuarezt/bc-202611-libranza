@@ -1086,7 +1086,7 @@ def _annex(r: R) -> list[deck.Slide]:
         chapter=ANNEX,
     )
     return [
-        deck.SectionSlide("Anexos", "Mapa, calidad del dato, glosario, supuestos y trazabilidad"),
+        deck.SectionSlide("Anexos", "Mapa, calidad del dato, glosario y supuestos"),
         mapa,
         calidad,
         glosario,
@@ -1094,19 +1094,6 @@ def _annex(r: R) -> list[deck.Slide]:
     ]
 
 
-def _traceability(slides: list[deck.Slide]) -> deck.Slide:
-    """Tabla slide → consultas, generada de las fuentes que declara cada slide."""
-    rows = [
-        (str(number), title if len(title) <= 80 else title[:77] + "…", source)
-        for number, title, source in deck.sources(slides)
-    ]
-    table = pd.DataFrame(rows, columns=["Slide", "Título", "Consultas (sql/kala_queries.sql)"])
-    return deck.TableSlide(
-        "Trazabilidad: cada cifra a su consulta", table, source="", chapter=ANNEX, style="compact"
-    )
-
-
 def build_slides(r: R) -> list[deck.Slide]:
     head = [*_opening(r), *_state(r), *_problem(r)]
-    slides = [*head, *_plan(r), *_annex(r)]
-    return [*slides, _traceability(slides)]
+    return [*head, *_plan(r), *_annex(r)]
