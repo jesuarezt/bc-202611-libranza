@@ -1,0 +1,168 @@
+{
+  "source": "01_Diccionario_de_Datos.pdf v2.0 (agosto 2026) — Kala Tech, caso Head of Data",
+  "table": "kalaplatform-reporting.external_share.test_head_of_data",
+  "grain": "1 fila = 1 crédito desembolsado (loan_number único)",
+  "time_scope": "Desembolsos originados entre 2024 y 2026",
+  "warnings": [
+    "outstanding_loans y monthly_balances son independientes: no hay llave entre sus elementos; desanidar ambos en la misma consulta produce un producto cartesiano.",
+    "monthly_balances mezcla tipos de corte: filtrar siempre por balance_type_v2 antes de agregar saldos.",
+    "CROSS JOIN UNNEST cambia el grano: sumas de campos de encabezado quedan multiplicadas; usar subconsulta correlacionada.",
+    "Validar grano con COUNT(*) vs COUNT(DISTINCT loan_number) antes de reportar cualquier agregado sobre un arreglo.",
+    "Campos en texto que requieren SAFE_CAST: origination_date, buro_risk_score, number_installments, overdue_installments, pdp_expectedDate.",
+    "Evitar SELECT * sobre la tabla completa (lectura costosa por los arreglos)."
+  ],
+  "header_fields": [
+    {"name": "loan_number", "type": "STRING", "description": "Identificador único del crédito Kala. Formato PPP-AAAA-MM-NNNNNNN: PPP = código de producto, AAAA-MM = período de originación.", "notes": "Llave de la tabla. El prefijo es la única forma de segmentar por producto."},
+    {"name": "origination_date", "type": "STRING", "description": "Fecha de desembolso.", "notes": "Texto AAAA-MM-DD HH:MM:SS. Requiere CAST/PARSE. La hora es artefacto de zona horaria."},
+    {"name": "loan_amount", "type": "FLOAT64", "description": "Monto desembolsado por Kala, COP.", "notes": "Desembolso original, no saldo vigente (saldo en monthly_balances)."},
+    {"name": "loan_instalment", "type": "FLOAT64", "description": "Cuota mensual pactada del crédito Kala, COP; valor que la pagaduría debe descontar.", "notes": "No confundir con monthlyInstallment."},
+    {"name": "loan_term", "type": "INT64", "description": "Plazo pactado en meses.", "notes": null},
+    {"name": "applicant_city", "type": "STRING", "description": "Ciudad de residencia declarada.", "notes": "Texto libre en mayúsculas, sin departamento ni normalización DIVIPOLA."},
+    {"name": "applicant_gender", "type": "STRING", "description": "Género reportado.", "notes": "Admite cadena vacía y nulo."},
+    {"name": "applicant_pension_fund", "type": "STRING", "description": "Pagaduría que paga la mesada y ejecuta el descuento (administradoras públicas, aseguradoras, entes territoriales).", "notes": "Baja cardinalidad, distribución muy desbalanceada."},
+    {"name": "applicant_age", "type": "INT64", "description": "Edad en años al desembolso.", "notes": "Incluye pensiones de vejez, invalidez y sobrevivencia: rango de edad amplio."},
+    {"name": "applicant_pension_income", "type": "FLOAT64", "description": "Mesada pensional mensual declarada, COP.", "notes": "Denominador natural para capacidad de pago."},
+    {"name": "reason_for_delinquency", "type": "STRING", "description": "Estado o novedad de recaudo por libranza.", "notes": "No es días de mora (usar monthly_balances). Admite nulo. Taxonomía en reason_for_delinquency_values."},
+    {"name": "monthlyInstallment", "type": "FLOAT64", "description": "Carga mensual agregada del pensionado según buró, COP.", "notes": "Fuente y momento distintos a loan_instalment. Verificar escala y consistencia antes de usar en ratios."},
+    {"name": "buro_risk_score", "type": "STRING", "description": "Score DataCrédito de la consulta de originación; mayor = mejor perfil.", "notes": "Texto: SAFE_CAST. Códigos numéricos bajos = 'no calificable'; revisar cola inferior antes de promediar."}
+  ],
+  "reason_for_delinquency_values": {
+    "incorporado": "En listado de descuentos; cuota recaudándose por nómina.",
+    "cancelado": "Obligación terminada: pago total al vencimiento o extinción anticipada (incluye compra de cartera por otra entidad). No distingue entre casos.",
+    "cosecha_nueva": "Desembolso reciente que aún no entra al ciclo de descuento.",
+    "fallecido": "Muerte del pensionado; la mesada se extingue o pasa a sustitución pensional.",
+    "embargo": "Medida cautelar judicial sobre la mesada, con prelación sobre la libranza.",
+    "descuento_voluntario": "Descuento de origen judicial consentido (p. ej. alimentos), con prelación sobre la libranza.",
+    "insolvente": "Ley de Insolvencia: cesan los descuentos de todos los acreedores.",
+    "pendiente_listado": "Crédito no incorporado al listado de la pagaduría.",
+    "pendiente_baja_de_tercero": "Compra de cartera: el acreedor anterior no ha dado de baja su descuento; Kala no toma el margen.",
+    "endeudamiento_simultaneo": "Otro acreedor tomó el margen en paralelo.",
+    "aumento_de_ley": "Reajuste legal de descuentos obligatorios que modifica el margen.",
+    "disminucion_por_salario": "Reducción del ingreso base del descuento.",
+    "suspension_pension_permanente": "La pagaduría suspendió la mesada de forma permanente.",
+    "restriccion_de_descuentos": "Restricción de la pagaduría al conjunto de descuentos.",
+    "descuento_priorizado": "Otro descuento con prelación legal absorbe el margen.",
+    "error_pagaduria": "Falla de la pagaduría al procesar el descuento.",
+    "error_operativo": "Falla interna de proceso en Kala.",
+    "error_simulador": "Cuota mal calculada en la originación.",
+    "credito_incompleto": "Expediente u operación incompleta.",
+    "fraude": "Caso identificado como fraude.",
+    "sin_identificar": "Novedad registrada sin clasificar.",
+    "NULL": "Sin novedad registrada."
+  },
+  "outstanding_loans": {
+    "description": "Obligaciones del pensionado en DataCrédito HDC+ (1 elemento = 1 tradeline). Describe al pensionado frente a todo el sistema financiero.",
+    "fields": [
+      {"name": "account_number", "type": "STRING", "hdc_ref": "46", "description": "Número de cuenta parcialmente oculto. No corresponde a loan_number."},
+      {"name": "account_type", "type": "STRING", "hdc_ref": "33/45", "description": "Tipo de cartera (catálogo account_type)."},
+      {"name": "borrower_type", "type": "STRING", "hdc_ref": "34", "description": "Deudor principal, codeudor o avalista."},
+      {"name": "obligation_type", "type": "STRING", "hdc_ref": "102-105", "description": "Código de clasificación sin etiqueta en el extracto; validar y declarar supuesto o usar account_type/industry."},
+      {"name": "account_status", "type": "STRING", "hdc_ref": "36/48", "description": "Estado a la fecha de actualización (catálogo account_status)."},
+      {"name": "account_status_desc", "type": "STRING", "hdc_ref": "36/48", "description": "Descripción legible de account_status."},
+      {"name": "is_charged_off", "type": "BOOL", "hdc_ref": "36", "description": "Cartera castigada."},
+      {"name": "is_doubtful_collection", "type": "BOOL", "hdc_ref": "36", "description": "Dudoso recaudo (mora > 6 meses)."},
+      {"name": "lender_name", "type": "STRING", "hdc_ref": "44", "description": "Entidad informante; sin normalizar (espacios internos y sufijos de producto). Normalizar con REGEXP_REPLACE(TRIM(x), r'\\s+', ' ')."},
+      {"name": "industry", "type": "STRING", "hdc_ref": "112", "description": "Sector de la entidad (catálogo industry)."},
+      {"name": "approved_amount", "type": "NUMERIC", "hdc_ref": "38/60", "description": "Valor inicial o cupo aprobado."},
+      {"name": "installment", "type": "NUMERIC", "hdc_ref": "41/63", "description": "Cuota del mes."},
+      {"name": "total_debt", "type": "NUMERIC", "hdc_ref": "39/61", "description": "Saldo actual."},
+      {"name": "total_delinquent_debt", "type": "NUMERIC", "hdc_ref": "40/62", "description": "Porción del saldo en mora."},
+      {"name": "number_installments", "type": "STRING", "hdc_ref": "68", "description": "Cuotas pactadas (texto)."},
+      {"name": "overdue_installments", "type": "STRING", "hdc_ref": null, "description": "Cuotas en mora (texto, admite nulo)."},
+      {"name": "payment_behavior", "type": "STRING", "hdc_ref": "55/82", "description": "Vector de 47 meses; posición 1 = mes anterior a update_date, avanza hacia atrás (catálogo payment_behavior)."},
+      {"name": "is_libranza", "type": "BOOL", "hdc_ref": null, "description": "Obligación de libranza: acreedores que compiten por el margen de la mesada."},
+      {"name": "initial_date", "type": "STRING", "hdc_ref": "51", "description": "Fecha de apertura (AAAA-MM-DD, texto)."},
+      {"name": "update_date", "type": "STRING", "hdc_ref": "49", "description": "Última actualización (AAAA-MM-DD, texto). Fecha de referencia real del tradeline; varía entre tradelines."}
+    ]
+  },
+  "monthly_balances": {
+    "description": "Panel mensual del crédito Kala (1 elemento = 1 corte). Única fuente de días de mora, cosechas, saldos vigentes y transiciones.",
+    "fields": [
+      {"name": "bal_id", "type": "STRING", "group": "corte", "description": "Identificador del registro; admite nulo."},
+      {"name": "bal_date", "type": "DATE", "group": "corte", "description": "Fecha del corte; único campo ya tipado DATE. Con origination_date da el MOB."},
+      {"name": "balance_type", "type": "STRING", "group": "corte", "description": "Tipo de corte versión original."},
+      {"name": "balance_type_v2", "type": "STRING", "group": "corte", "description": "Tipo de corte revisado; usar este para filtrar."},
+      {"name": "bal_principal", "type": "FLOAT64", "group": "saldo", "description": "Capital pendiente; exposición principal y denominador habitual de calidad de cartera."},
+      {"name": "bal_currentInterest", "type": "FLOAT64", "group": "saldo", "description": "Intereses corrientes causados no pagados."},
+      {"name": "bal_pastDueInterest", "type": "FLOAT64", "group": "saldo", "description": "Intereses de mora causados no pagados."},
+      {"name": "bal_variableFee", "type": "FLOAT64", "group": "saldo", "description": "Comisión o cargo variable pendiente."},
+      {"name": "bal_variableFee2", "type": "FLOAT64", "group": "saldo", "description": "Segundo cargo variable pendiente."},
+      {"name": "bal_dollarFee", "type": "FLOAT64", "group": "saldo", "description": "Cargo en dólares pendiente."},
+      {"name": "bal_upfrontFixedFee", "type": "FLOAT64", "group": "saldo", "description": "Cargo fijo al desembolso, porción pendiente."},
+      {"name": "bal_upfrontVariableFee", "type": "FLOAT64", "group": "saldo", "description": "Cargo variable al desembolso, porción pendiente."},
+      {"name": "bal_class", "type": "STRING", "group": "saldo", "description": "Clasificación contable; sin poblar en el extracto."},
+      {"name": "pdp_daysPastDue", "type": "FLOAT64", "group": "comportamiento", "description": "Días de mora en el corte; medida canónica de mora y default. 0 = al día."},
+      {"name": "pdp_instalmentsCountPastDue", "type": "FLOAT64", "group": "comportamiento", "description": "Cuotas vencidas no pagadas."},
+      {"name": "pdp_amountPaid", "type": "FLOAT64", "group": "comportamiento", "description": "Monto recaudado acumulado al corte."},
+      {"name": "pdp_expectedAmountPaid", "type": "FLOAT64", "group": "comportamiento", "description": "Monto esperado acumulado al corte según plan."},
+      {"name": "pdp_instalmentPaid", "type": "FLOAT64", "group": "comportamiento", "description": "Cuotas pagadas acumuladas."},
+      {"name": "pdp_expectedInstalmentsPaid", "type": "FLOAT64", "group": "comportamiento", "description": "Cuotas esperadas acumuladas."},
+      {"name": "pdp_totalCollectionEfficiency", "type": "FLOAT64", "group": "comportamiento", "description": "Eficiencia de recaudo (recaudado/esperado), derivado; revisar rango y extremos y comparar con la razón calculada."},
+      {"name": "pdp_expectedDate", "type": "STRING", "group": "comportamiento", "description": "Fecha de referencia del plan (texto)."},
+      {"name": "Delinquency_bucket", "type": "STRING", "group": "comportamiento", "description": "Bucket de mora derivado de pdp_daysPastDue (mayúscula inicial)."}
+    ]
+  },
+  "catalogs": {
+    "balance_type_v2": {
+      "MONTH_END": {"balance_type": "MONTH_END", "meaning": "Cierre de un mes ya terminado.", "use": "Series, cosechas, roll rates."},
+      "LATEST_MONTH_END": {"balance_type": "MONTH_END", "meaning": "Cierre de mes más reciente disponible PARA ESE CRÉDITO.", "use": "Foto actual de la cartera."},
+      "CURRENT_MONTH": {"balance_type": "LATEST", "meaning": "Corte intramensual del mes en curso.", "use": "Solo saldo al día de hoy; no mezclar con cierres."}
+    },
+    "delinquency_bucket": {
+      "01. Current": "0 días",
+      "02. 1-29": "1 a 29 días",
+      "03. 30-59": "30 a 59 días",
+      "04. 60-89": "60 a 89 días",
+      "05. 90+": "90 o más días; corte habitual de default y provisiones"
+    },
+    "account_status": {
+      "01": "Al día",
+      "02": "En mora",
+      "05": "Dudoso recaudo (> 6 meses)",
+      "06": "Castigada",
+      "00": "Sin información",
+      "07/10": "Otro (residual)"
+    },
+    "industry": {
+      "1": "Financiero (CAB, CBR, LBZ, MCR)",
+      "2": "Cooperativo (CAC, CFE)",
+      "3": "Real (CON, SFI, COC, CEL, APD)",
+      "4": "Telecomunicaciones (CTC, CDC, COM)"
+    },
+    "account_type": {
+      "ALI": "Cartera de alimentos", "APD": "Almacén por departamentos", "CAB": "Cartera bancaria",
+      "CAC": "Cooperativas de ahorro y crédito", "CAU": "Cartera automotriz", "CAV": "Cartera de ahorro y vivienda",
+      "CBM": "Créditos de bajo monto", "CBR": "Cartera bancaria rotativa", "CCC": "Cartera crédito de construcción",
+      "CCF": "Compañías de financiamiento comercial", "CCL": "Compañías de leasing", "CCS": "Compañías de seguros",
+      "CDB": "Comisionistas de bolsa", "CDC": "Cartera de comunicaciones", "CEL": "Cartera electrodomésticos",
+      "CFE": "Cartera fondo de empleados", "CFR": "Cartera finca raíz", "CLB": "Cartera editorial",
+      "CMU": "Cartera muebles", "CMZ": "Cartera comercializadoras", "COC": "Cartera otros créditos",
+      "COF": "Corporaciones financieras", "COM": "Cartera de equipos / computadores", "CON": "Créditos de consumo",
+      "CSA": "Cajas de compensación y salud", "CSP": "Cartera servicios públicos", "CTC": "Cartera telefonía celular",
+      "CVE": "Cartera vestuario", "EDU": "Cartera educación", "EST": "Estatal",
+      "FER": "Cartera ferreterías", "GRM": "Cartera gremios", "IND": "Cartera industrial",
+      "LAB": "Cartera laboratorios", "LBZ": "Cartera libranza", "MCR": "Cartera microcrédito",
+      "SBG": "Cartera sobregiro", "SEG": "Cartera seguridad", "SFI": "Servicios financieros",
+      "TRT": "Cartera transporte"
+    },
+    "payment_behavior": {
+      "N": "Normal (pago oportuno)", "1": "Mora 30 días", "2": "Mora 60 días", "3": "Mora 90 días",
+      "4": "Mora 120 días", "5": "Mora 150 días", "6": "Mora 180 días",
+      "D": "Dudoso recaudo", "C": "Cartera castigada", "-": "Sin información o la obligación no existía"
+    }
+  },
+  "unavailable_in_dataset": {
+    "documented": [
+      "Etiqueta de obligation_type.",
+      "bal_class (sin poblar).",
+      "Distinción entre cancelación por pago al vencimiento, prepago propio o compra de cartera por la competencia.",
+      "Llave entre el crédito Kala y su propio tradeline en buró."
+    ],
+    "inferred_from_schema": [
+      "Solicitudes rechazadas: solo hay créditos desembolsados (no se mide tasa de aprobación ni se corrige sesgo de selección).",
+      "Tasa de interés, costo de fondeo y comisiones pactadas: no se calcula rentabilidad, solo pérdida de recaudo.",
+      "Recuperaciones posteriores, seguros o fianzas: no se calcula LGD observada.",
+      "Fecha de la novedad en reason_for_delinquency: es un estado actual, sin historia."
+    ]
+  }
+}
