@@ -1,36 +1,47 @@
-# Business case 202611 – Crédito de libranza
+# Caso Head of Data — Kala: diagnóstico de cartera y recaudo
 
-Análisis y estrategias para un portafolio de crédito de libranza: riesgo, rentabilidad y decisiones de originación/cobranza.
+Diagnóstico de la cartera de libranza a pensionados de Kala para el Comité Directivo:
+estado de la cartera, dónde se pierde recaudo y qué hacer.
 
-> Nombre provisional. Se renombrará cuando el proyecto tenga nombre oficial.
+- **Fuente:** BigQuery `kalaplatform-reporting.external_share.test_head_of_data` (solo lectura).
+- **Entregables:** `sql/kala_queries.sql` (cada cifra = una consulta) y el deck en PDF.
+- **Plan, hipótesis y definiciones:** [docs/plan_de_trabajo.md](docs/plan_de_trabajo.md) ·
+  [docs/marco_normativo.md](docs/marco_normativo.md) · [docs/data_dictionary.json](docs/data_dictionary.json).
 
-## Puesta en marcha
+## Puesta en marcha (PowerShell)
 
 ```powershell
-uv sync                  # crea .venv e instala dependencias
-uv run pytest            # tests
-uv run ruff check .      # lint
-uv run ruff format .     # formato
+uv sync
+Copy-Item .env.example .env        # completar BQ_BILLING_PROJECT
+$env:PYTHONUTF8 = "1"
+uv run python -m bc_libranza.bq Q00_verificacion_acceso --refresh   # verifica acceso
 ```
 
-En VS Code, selecciona el intérprete `.venv` para los notebooks.
+## Flujo de trabajo
 
-## Estructura
+| Paso | Comando | Resultado |
+|---|---|---|
+| 1. Extracto local | `uv run python -m bc_libranza.extract` | `data/raw/test_head_of_data.parquet` + manifiesto |
+| 2. Laboratorio | notebooks `01`–`06` (DuckDB local) | Hallazgos, reglas de limpieza, modelos |
+| 3. Consulta oficial | bloque `-- name: Qxx` en `sql/kala_queries.sql` | Cifra rastreable |
+| 4. Una consulta | `uv run python -m bc_libranza.bq Qxx --refresh` | Resultado desde BigQuery |
+| 5. Deck | `uv run python scripts/build_all.py --refresh` | `reports/deck/kala_diagnostico.pdf` |
 
-```
-src/bc_libranza/   lógica reutilizable (carga, features, modelos, métricas de negocio)
-notebooks/         exploración y comunicación (01_eda.ipynb, 02_..., ...)
-data/raw/          datos originales, inmutables — NO se versionan
-data/processed/    datos derivados — NO se versionan
-models/            artefactos entrenados — NO se versionan
-reports/           salidas para negocio (gráficos, tablas) — NO se versionan
-tests/
-```
+Calidad: `uv run ruff check .` · `uv run pytest`.
+
+## Módulos (`src/bc_libranza/`)
+
+| Módulo | Para qué |
+|---|---|
+| `bq`, `sql_catalog`, `config` | Conexión BigQuery (OAuth), ejecución de consultas nombradas, caché |
+| `extract`, `local_db` | Descarga a parquet; vistas DuckDB `loans`, `balances`, `bureau` |
+| `cleaning` | Reglas de calidad (auditar/marcar/excluir) en SQL BigQuery |
+| `metrics`, `survival` | Gini/KS/WoE-IV, Lorenz/HHI; hazard y Kaplan-Meier por MOB |
+| `geo` | Ciudad → municipio/departamento (DIVIPOLA) y CTE para el .sql |
+| `charts`, `fmt` | Gráficos con identidad Kala; formatos numéricos colombianos |
+| `deck`, `report` | Deck HTML → PDF (Chrome); slides construidas desde los resultados |
 
 ## Datos
 
-Los datos no se suben al repositorio. Documenta aquí su origen, fecha de corte y diccionario de variables.
-
-| Archivo | Origen | Fecha de corte | Descripción |
-|---|---|---|---|
-| _pendiente_ | | | |
+Los datos del caso no se versionan (`data/` está en `.gitignore`) y el extracto local se elimina al
+cerrar el proceso. Fuentes públicas en [assets/geo/SOURCES.md](assets/geo/SOURCES.md).

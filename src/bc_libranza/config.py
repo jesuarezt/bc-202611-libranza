@@ -9,8 +9,11 @@ ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
 
 SQL_FILE = ROOT / "sql" / "kala_queries.sql"
+RAW_PARQUET = ROOT / "data" / "raw" / "test_head_of_data.parquet"
 PROCESSED_DIR = ROOT / "data" / "processed"
 FIGURES_DIR = ROOT / "reports" / "figures"
+DECK_DIR = ROOT / "reports" / "deck"
+GEO_DIR = ROOT / "assets" / "geo"
 
 BQ_TABLE = os.getenv("BQ_TABLE", "kalaplatform-reporting.external_share.test_head_of_data")
 

@@ -166,10 +166,11 @@ Al repo solo entran los archivos de datos estrictamente necesarios, con fuente c
 - [x] Ambiente, conexión BigQuery, tema Kala, catálogo SQL
 - [x] Diccionario en `docs/data_dictionary.json`
 - [x] `charts.py`: barras, 100% apiladas, histograma, boxplot, heatmap, líneas/curvas S, cascada, tornado, Sankey, ROC/Lorenz, mapa (probados con datos sintéticos)
-- [ ] `extract.py` + `local_db.py` (probados con datos sintéticos)
+- [x] `extract.py` + `local_db.py` (probados con datos sintéticos)
 - [x] `assets/geo/`: GeoJSON de departamentos + DIVIPOLA
-- [ ] `geo.py`: normalización de ciudad → departamento
-- [ ] `metrics.py` (Gini/KS/IV) y `survival.py` con tests
-- [ ] Plantilla del deck (`deck.py`) con identidad Kala
-- [ ] `scripts/build_all.py`
-- [ ] Notebooks esqueleto 01–06
+- [x] `geo.py`: normalización de ciudad → departamento + CTE BigQuery
+- [x] `metrics.py` (Gini/KS/IV, Lorenz/HHI) y `survival.py` con tests
+- [x] Deck HTML → PDF (`deck.py`) con identidad Kala y Poppins
+- [x] `scripts/build_all.py`
+- [x] Notebooks esqueleto 01–06
+- [x] `cleaning.py`: reglas candidatas (auditar → marcar → excluir) en SQL BigQuery
