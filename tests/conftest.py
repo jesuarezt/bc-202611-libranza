@@ -36,7 +36,14 @@ def _loan(n: int, city: str, age: int, income: float, instalment: float, score: 
         "monthlyInstallment": 300_000.0,
         "buro_risk_score": score,
         "outstanding_loans": [
-            {"lender_name": "BANCO  X   LBZ", "is_libranza": True, "total_debt": 5_000_000.0},
+            {
+                "lender_name": "BANCO  X   LBZ",
+                "is_libranza": True,
+                "total_debt": 5_000_000.0,
+                "total_delinquent_debt": 0.0,
+                "account_status": "01",
+                "is_charged_off": False,
+            },
         ],
         "monthly_balances": [
             _balance(date(2025, 2, 28), "MONTH_END", 0, 9_900_000.0),

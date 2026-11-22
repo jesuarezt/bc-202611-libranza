@@ -8,6 +8,8 @@ contar, contrastar y preparar la sustentación.
 |---|---|
 | [notebooks/01_perfilado_calidad.ipynb](../notebooks/01_perfilado_calidad.ipynb) | Grano, tipos de corte, productos, estados, reglas de calidad, escalas, eficiencia de recaudo |
 | [notebooks/04_riesgo_originacion.ipynb](../notebooks/04_riesgo_originacion.ipynb) | IV y Gini por variable, tasas por quintil, control dentro de Colpensiones, modelo logístico |
+| [notebooks/07_modelos_explicativos.ipynb](../notebooks/07_modelos_explicativos.ipynb) | Odds ratios ajustados, Cremil/Casur crudo vs ajustado, random forest y gradient boosting con validación temporal, importancia, dependencia parcial, curva de rechazo |
+| `src/bc_libranza/features.py` | Variables de originación por crédito (una sola definición para los notebooks 04 y 07) |
 | `data/raw/test_head_of_data.parquet` (fuera de git) | Extracto completo; se regenera con `python -m bc_libranza.extract` |
 
 Ambos notebooks están ejecutados (con resultados guardados) y solo muestran agregados.
@@ -38,7 +40,7 @@ Ambos notebooks están ejecutados (con resultados guardados) y solo muestran agr
 Control de confusión: dentro de Colpensiones se mantiene la dirección (mesada alta 4,2% vs 1,0%;
 deuda en mora alta 4,6% vs 1,3%), así que no es solo efecto de la pagaduría.
 
-## 3. Modelo logístico (NO va al deck)
+## 3. Modelo logístico de referencia (notebook 04, NO va al deck)
 
 - Train/test 70/30 estratificado, semilla 42, estandarización con estadísticos del train.
 - **Gini en test: 0,527 (KS 0,40)** frente a **0,260** del score de buró en el mismo test.
@@ -50,13 +52,75 @@ modelo entrenado en Python no cumple esa condición. En el deck aparece su tradu
 reglas (Q14) y Gini por variable (Q16). En la sustentación se puede mencionar como evidencia de la
 Propuesta 3.
 
-## 4. Hallazgos que cambiaron la historia
+## 4. Modelos explicativos y predictivos (notebook 07)
+
+Datos observacionales: los modelos muestran asociaciones **ajustadas**, no causalidad. La prueba
+causal de una política es un piloto controlado (por ejemplo, aplicar la regla B a la mitad de las
+solicitudes del segmento durante 3 meses y comparar la mora 30+ al mes 6).
+
+**A · Qué explica el riesgo judicial controlando por todo lo demás** (logística, odds ratios, IC 95%):
+
+| Variable | OR | Lectura de negocio |
+|---|---|---|
+| Mesada (por cada ×2,7) | 1,99 (1,70–2,34) | Mesadas altas = más exposición judicial (más que embargar, más obligaciones familiares) |
+| Cremil o Casur | 1,79 (1,44–2,24) | Riesgo propio de la pagaduría que no explica el perfil |
+| Deuda en mora en buró > $2 M | 1,25 (1,01–1,56) | Mora previa anticipa embargos e insolvencia |
+| Plazo (por año) | 1,17 (1,09–1,26) | **Plazos largos aumentan el riesgo**: palanca de condiciones, no solo de rechazo |
+| Cuota / mesada (por 10 pp) | 1,12 (1,05–1,21) | Efecto real pero moderado |
+| Deuda total en buró (log) | 1,09 (1,02–1,16) | Efecto de umbral (ver C) |
+| Score de buró (por 100 pts) | 0,91 (0,85–0,98) | Ayuda poco una vez controlado lo demás |
+| Edad (por década) | 0,82 (0,76–0,89) | Cada década más de edad reduce la chance ~18% |
+| Compra de cartera (CCN), castigadas | ~1,0 (no significativos) | No aportan una vez controlado lo demás |
+
+**B · ¿Cremil y Casur por sí mismos o por su perfil?**
+
+| Modelo | OR Cremil/Casur |
+|---|---|
+| Solo Cremil/Casur | 4,12 |
+| + edad | 2,52 |
+| + mesada | 1,76 |
+| Modelo completo | 1,79 |
+
+Más de la mitad del exceso de riesgo se explica por el perfil (pensionados jóvenes y con mesada
+alta), pero queda un riesgo propio de la pagaduría (×1,8). **Implicación:** la política debe
+combinar perfil y pagaduría; una regla solo por pagaduría castiga a los de buen perfil, y una solo
+por perfil deja sin cubrir el riesgo específico de Cremil/Casur. El género tiene un OR de 1,45 aun
+controlado, pero **no se usa** en ninguna política (sensibilidad solo de diagnóstico).
+
+**C · ¿Un modelo no lineal ordena mejor?** Validación temporal: entrenado con cosechas hasta
+sep-2025 (8.648 créditos, 497 casos), probado en oct-2025 a ene-2026 (7.370, 161 casos), sin género.
+
+| Modelo | Gini prueba | KS prueba |
+|---|---|---|
+| Regresión logística | 0,524 | 0,41 |
+| Random forest | 0,529 | 0,44 |
+| Gradient boosting | 0,511 | 0,43 |
+| Score de buró | 0,208 | 0,20 |
+
+Los modelos de árboles **no superan de forma material** a la logística: un scorecard logístico,
+explicable y auditable, es suficiente. Lo que el random forest más usa (importancia por
+permutación): mesada, edad, deuda total en buró y Cremil/Casur. La dependencia parcial muestra un
+**efecto de umbral** en la deuda total: el riesgo es plano hasta ~$40 M y salta a 6–8% por encima
+de ~$90 M (la logística lo aproxima con un efecto suave).
+
+**D · Valor para la decisión, con el mismo volumen rechazado** (cosechas de prueba):
+
+| Rechazar el más riesgoso | Logística | Random forest | Score de buró | Regla B |
+|---|---|---|---|---|
+| 9% (= volumen de la regla B) | 35% de los casos | 37% | 12% | 34% |
+| 20% | 58% | 59% | 32% | — |
+
+A igual volumen, un score propio evita **tres veces más casos judiciales** que el score de buró. La
+regla B, siendo una sola condición, captura casi lo mismo que el modelo en su punto: es el primer
+paso correcto y el modelo es la evolución natural (Propuesta 3).
+
+## 5. Hallazgos que cambiaron la historia
 
 - Se descartó H1 (pérdida operativa): las causas operativas son el 1% del saldo; las judiciales, el 89% de la mora 90+.
 - Se descartó H3 (el crecimiento deterioró la calidad): la cosecha más grande (2026T1) es la mejor; la calidad sigue a la mezcla de pagadurías.
 - Se confirmó H10 (el score de buró discrimina poco) y apareció un perfil claro: pensionados jóvenes de la fuerza pública con deuda en mora en buró.
 
-## 5. Para profundizar después de la entrega
+## 6. Para profundizar después de la entrega
 
 - Validar la regla B fuera de muestra (por ejemplo, entrenar con cosechas 2025 y probar en 2026T1).
 - Modelo con monotonía (scorecard WoE) y validación temporal; curva de aprobación vs mora.
