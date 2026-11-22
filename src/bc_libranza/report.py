@@ -46,6 +46,7 @@ VARIABLES = {
     "score_buro": "Score de buró (DataCrédito)",
     "castigadas_buro": "Obligaciones castigadas",
 }
+ALERT = "Cremil/Casur con mora > $2 M"
 QUARTERS = {"T1": "ene–mar", "T2": "abr–jun", "T3": "jul–sep", "T4": "oct–dic"}
 
 # Consulta que produce cada gráfico: se cita debajo del gráfico en el PDF y el PPTX.
@@ -639,6 +640,15 @@ def _plan(r: R) -> list[deck.Slide]:
     b = rules.set_index("regla").iloc[1]
     d = rules.set_index("regla").iloc[3]
     rate = rules["tasa_judicial_cohorte"].iloc[0]
+    pag = _q(r, "Q10_pagadurias").set_index("pagaduria")
+    cc_saldo = pag.loc[CREMIL_CASUR, "pct_saldo"].sum()
+    cc_mora = pag.loc[CREMIL_CASUR, "saldo_mora_90"].sum() / foto["saldo_mora_90"]
+    perfil = _q(r, "Q12_perfil_por_segmento").query("variable == 'Deuda en mora en buró'")
+    perfil = perfil.set_index(["tramo", "segmento"])["tasa_judicial"]
+    hz = _q(r, "Q14_hazard_por_segmento").set_index(["segmento", "mob"])["mora90_acumulada"]
+    gini = (
+        _q(r, "Q17_gini_por_variable").query("evento == 'judicial'").set_index("variable")["gini"]
+    )
     f_rules = charts.grouped_bars(
         rules,
         "regla",
@@ -686,6 +696,21 @@ def _plan(r: R) -> list[deck.Slide]:
         source="Q15, Q16",
         chapter=CH3,
         notes=[
+            "RESPALDO DE 'POR QUÉ FUNCIONA' (para preguntas):",
+            f"1) {fmt.pct(b['tasa_judicial_segmento'])} vs {fmt.pct(b['tasa_judicial_resto'])} (Q16). En la historia: "
+            f"slide de perfil, gráfico de deudas en mora: en Cremil y Casur, {fmt.pct(perfil[('3. $2 a 15 M', CC)])} "
+            f"con $2 a 15 M en mora y {fmt.pct(perfil[('4. $15 M o más', CC)])} con $15 M o más, frente a "
+            f"{fmt.pct(perfil[('1. Sin mora', REST)])}–{fmt.pct(perfil[('4. $15 M o más', REST)])} en el resto.",
+            f"2) {fmt.pct(b['pct_saldo_mora90_evitado'], 0)} de la mora con {fmt.pct(b['pct_monto'], 0)} del monto "
+            "(gráfico de arriba, Q16). En la historia: slide de Cremil y Casur, que tienen el "
+            f"{fmt.pct(cc_mora, 0)} de la mora con el {fmt.pct(cc_saldo, 0)} de la cartera; la alerta toma solo la "
+            "parte de ellos que además debe en otras entidades.",
+            f"3) Score de buró < 375: {fmt.pct(d['pct_monto'], 0)} del monto para {fmt.pct(d['pct_saldo_mora90_evitado'], 0)} "
+            f"de la mora (última fila del gráfico de arriba). En la historia: Propuesta 3, el score ordena con un Gini de "
+            f"{fmt.pct(gini['score_buro'], 0)} frente a {fmt.pct(gini['edad'], 0)} de la edad.",
+            f"4) {fmt.pct(actual)} → {fmt.pct(target)} al mes 12 (gráfico de abajo, Q15). En la historia: slide de "
+            f"velocidad, donde Cremil y Casur llegan a {fmt.pct(hz[(CC, 12)])} al mes 12 y toda la cartera a "
+            f"{fmt.pct(actual)}; la curva de abajo es esa misma curva sin el segmento de la alerta.",
             f"El segmento son {fmt.pct(excluded, 0)} de los créditos. Se probaron cuatro reglas (gráfico de arriba); "
             "la propuesta es la que más mora evita por cada peso que se deja de prestar. Las otras tres sirven de "
             "comparación: Cremil/Casur por edad, solo deuda en mora alta y el corte de score que se usaría hoy.",
@@ -720,7 +745,7 @@ def _plan(r: R) -> list[deck.Slide]:
         {
             "grupo": [
                 "Toda la cartera hoy",
-                "Segmento de la alerta",
+                ALERT,
                 "Resto de la cartera",
                 "Meta: toda la cartera",
             ],
@@ -737,7 +762,7 @@ def _plan(r: R) -> list[deck.Slide]:
         "grupo",
         "tasa",
         "% de créditos con caso judicial: hoy y meta",
-        highlight={"Segmento de la alerta"},
+        highlight={ALERT},
         value_format=".1%",
         sort=False,
     )
@@ -750,12 +775,13 @@ def _plan(r: R) -> list[deck.Slide]:
             f"({fmt.pct(causa.loc[JUDICIAL, 'pct_saldo_mora_90'], 0)})",
             f"Con embargo, insolvencia o alimentos, entre el {fmt.pct(s[['embargo', 'insolvente']].min(), 0)} y el "
             f"{fmt.pct(s['descuento_voluntario'], 0)} de los créditos termina en más de 90 días de mora",
-            f"Hoy el {fmt.pct(rate)} de los créditos tiene caso judicial: {fmt.pct(b['tasa_judicial_segmento'])} en el "
-            f"segmento de la alerta y {fmt.pct(b['tasa_judicial_resto'])} en el resto",
-            f"Si la consulta lleva ese segmento al nivel del resto, el total baja a {fmt.pct(b['tasa_judicial_resto'])}",
+            f"Hoy el {fmt.pct(rate)} tiene caso judicial: {fmt.pct(b['tasa_judicial_segmento'])} en Cremil/Casur con más "
+            f"de $2 M en mora en otras entidades (la alerta de la Propuesta 1) y {fmt.pct(b['tasa_judicial_resto'])} "
+            "en el resto",
+            f"Si la consulta lleva a esos clientes al nivel del resto, el total baja a {fmt.pct(b['tasa_judicial_resto'])}",
         ],
         cons=[
-            "Costo y tiempo → aplicarla solo al segmento de la alerta (Propuesta 1)",
+            "Costo y tiempo → aplicarla solo a los clientes de la alerta (Propuesta 1)",
             "Procesos que llegan después → aviso obligatorio del cliente y seguimiento los primeros 3 meses",
             "Datos personales → autorización expresa del cliente en la solicitud",
         ],
@@ -766,6 +792,18 @@ def _plan(r: R) -> list[deck.Slide]:
         source="Q07, Q08, Q16",
         chapter=CH3,
         notes=[
+            "RESPALDO DE 'POR QUÉ FUNCIONA' (para preguntas):",
+            f"1) {fmt.cop(causa.loc[JUDICIAL, 'saldo_mora_90'])} de {fmt.cop(foto['saldo_mora_90'])} (Q07, Q01). En la "
+            "historia: slide de mora, donde se calculan los $10,7 mil M, y slide de causas, barra del centro.",
+            f"2) {fmt.pct(s[['embargo', 'insolvente']].min(), 0)} a {fmt.pct(s['descuento_voluntario'], 0)} (gráfico de "
+            "arriba, Q08). En la historia: slide de causas, columna 90+ del mapa de calor.",
+            f"3) {fmt.pct(rate)} total, {fmt.pct(b['tasa_judicial_segmento'])} en el segmento de la alerta y "
+            f"{fmt.pct(b['tasa_judicial_resto'])} en el resto (gráfico de abajo, Q16). En la historia: slides de Cremil "
+            "y Casur y de perfil, donde se ve que ese grupo concentra los casos judiciales.",
+            f"4) La meta: si el segmento de la alerta baja a {fmt.pct(b['tasa_judicial_resto'])}, toda la cartera queda en "
+            f"{fmt.pct(b['tasa_judicial_resto'])} (última barra del gráfico de abajo).",
+            "Segmento de la alerta = clientes de Cremil o Casur con más de $2 M en mora en otras entidades: los "
+            "mismos de la Propuesta 1.",
             f"{fmt.cop(causa.loc[JUDICIAL, 'saldo_mora_90'])} sale de la consulta Q07: es el saldo con más de 90 días de "
             "los créditos con embargo, insolvencia o alimentos (la barra roja del slide de causas).",
             f"La meta sale de la consulta Q16, sobre créditos con 6+ meses: {fmt.pct(rate)} tienen caso judicial. Dentro "
