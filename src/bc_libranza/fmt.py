@@ -22,3 +22,25 @@ def cop(value: float) -> str:
     if abs(value) >= 1e6:
         return "$ " + _co(f"{value / 1e6:,.1f}") + " M"
     return "$ " + integer(value)
+
+
+_MONTHS = (
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+)
+
+
+def month(period: str) -> str:
+    """'2026-01' → 'enero de 2026'."""
+    year, number = period.split("-")[:2]
+    return f"{_MONTHS[int(number) - 1]} de {year}"

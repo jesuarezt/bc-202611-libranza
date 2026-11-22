@@ -100,10 +100,10 @@ li {{ font-size: 19px; line-height: 1.45; margin-bottom: 14px; padding-left: 22p
 li::before {{ content: ''; position: absolute; left: 0; top: 11px; width: 8px; height: 8px;
   border-radius: 50%; background: {BRAND["primary"]}; }}
 .chart ul {{ margin-top: 0; }} .chart li {{ font-size: 16px; }}
-table {{ border-collapse: collapse; margin-top: 28px; font-size: 15px; width: 100%; }}
+table {{ border-collapse: collapse; margin-top: 24px; font-size: 14px; width: 100%; }}
 th {{ background: {BRAND["navy"]}; color: white; text-align: left; padding: 10px 12px;
   font-weight: 500; }}
-td {{ padding: 9px 12px; border-bottom: 1px solid #E6ECF2; }}
+td {{ padding: 7px 12px; border-bottom: 1px solid #E6ECF2; }}
 .foot {{ position: absolute; left: 64px; right: 64px; bottom: 22px; display: flex;
   justify-content: space-between; font-size: 11px; color: {BRAND["neutral"]}; }}
 """

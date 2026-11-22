@@ -100,7 +100,7 @@ def bar(
     )
     fig.update_layout(title=title)
     fig.update_xaxes(showticklabels=False)
-    fig.update_yaxes(showgrid=False)
+    fig.update_yaxes(showgrid=False, ticksuffix="  ")
     return fig
 
 
@@ -112,24 +112,76 @@ def stacked_100(
     title: str,
     stack_order: list[str] | None = None,
     colors: list[str] | None = None,
+    label_min: float | None = None,
 ) -> go.Figure:
-    """Barras apiladas al 100%: composición de `stack` en cada `x` (p. ej. buckets por MOB)."""
+    """Barras apiladas al 100%: composición de `stack` en cada `x` (p. ej. buckets por MOB).
+
+    `label_min` muestra el % dentro de los segmentos que superen ese peso.
+    """
     order = stack_order or sorted(df[stack].unique())
     palette = colors or BUCKET_COLORS
     shares = df.assign(share=df[value] / df.groupby(x)[value].transform("sum"))
     fig = go.Figure()
     for i, level in enumerate(order):
         part = shares[shares[stack] == level]
+        labels = (
+            [f"{s:.0%}" if s >= label_min else "" for s in part["share"]]
+            if label_min is not None
+            else None
+        )
         fig.add_bar(
             x=part[x],
             y=part["share"],
             name=str(level),
             marker_color=palette[i % len(palette)],
+            text=labels,
+            textposition="inside",
+            insidetextanchor="middle",
             hovertemplate="%{x}: %{y:.1%}<extra>" + str(level) + "</extra>",
         )
-    fig.update_layout(title=title, barmode="stack", bargap=0.15)
+    fig.update_layout(title=title, barmode="stack", bargap=0.15, uniformtext_minsize=11)
     fig.update_xaxes(type="category")
     fig.update_yaxes(tickformat=".0%", range=[0, 1])
+    return fig
+
+
+def stacked_bars(
+    df: pd.DataFrame, x: str, stack: str, value: str, title: str, y_title: str = ""
+) -> go.Figure:
+    """Columnas apiladas en valores absolutos (p. ej. desembolsos por mes y producto)."""
+    fig = go.Figure()
+    for i, level in enumerate(sorted(df[stack].unique())):
+        part = df[df[stack] == level]
+        fig.add_bar(x=part[x], y=part[value], name=str(level), marker_color=SERIES[i % len(SERIES)])
+    fig.update_layout(title=title, barmode="stack", bargap=0.2)
+    fig.update_xaxes(type="category")
+    fig.update_yaxes(title_text=y_title)
+    return fig
+
+
+def grouped_bars(
+    df: pd.DataFrame,
+    category: str,
+    series: dict[str, tuple[str, str]],
+    title: str,
+    value_format: str = ".0%",
+) -> go.Figure:
+    """Barras horizontales agrupadas. `series` = {columna: (nombre en leyenda, color)}."""
+    fig = go.Figure()
+    for column, (name, color) in series.items():
+        fig.add_bar(
+            y=df[category],
+            x=df[column],
+            name=name,
+            orientation="h",
+            marker_color=color,
+            texttemplate=f"%{{x:{value_format}}}",
+            textposition="outside",
+            cliponaxis=False,
+        )
+    fig.update_layout(title=title, barmode="group", bargap=0.25, bargroupgap=0.05)
+    fig.update_xaxes(tickformat=value_format, showgrid=True, gridcolor=BRAND["grid"])
+    fig.update_yaxes(autorange="reversed", showgrid=False, ticksuffix="  ")
     return fig
 
 
@@ -270,7 +322,7 @@ def tornado(
     fig.add_vline(x=base, line_color=BRAND["navy"], line_width=1)
     fig.update_layout(title=title, barmode="overlay")
     fig.update_xaxes(tickformat=value_format, showgrid=True, gridcolor=BRAND["grid"])
-    fig.update_yaxes(showgrid=False)
+    fig.update_yaxes(showgrid=False, ticksuffix="  ")
     return fig
 
 

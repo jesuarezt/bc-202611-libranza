@@ -11,10 +11,14 @@ from bc_libranza.config import ROOT
 def test_title_slide_uses_query_dates():
     results = {
         "Q00_verificacion_acceso": pd.DataFrame(
-            {"primer_desembolso": ["2024-01-02"], "ultimo_desembolso": ["2026-10-30"]}
+            {
+                "creditos": [10],
+                "primer_desembolso": ["2024-01-02"],
+                "ultimo_desembolso": ["2026-10-30"],
+            }
         )
     }
-    title = report.build_slides(results)[0]
+    title = report._title(results)
     assert isinstance(title, deck.TitleSlide)
     assert "2024-01-02" in title.subtitle and "2026-10-30" in title.subtitle
 
