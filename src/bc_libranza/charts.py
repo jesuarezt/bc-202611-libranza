@@ -527,7 +527,7 @@ def add_source(fig: go.Figure, query_name: str) -> go.Figure:
 # fuentes se vean del mismo tamaño en todas las figuras.
 SIZES = {
     "full": (SLIDE_WIDTH, SLIDE_HEIGHT),
-    "half": (570, 330),
+    "half": (570, 385),
     "stack": (690, 255),
     "tall": (690, 500),
     "wide": (1168, 430),

@@ -19,7 +19,7 @@ from bc_libranza.config import DECK_DIR, ROOT
 CHROME = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
 LOGO = ROOT / "assets" / "brand" / "kala_wordmark.svg"
 LOGO_WHITE = ROOT / "assets" / "brand" / "kala_wordmark_blanco.svg"
-FOOTER = "Diagnóstico de cartera y recaudo · Comité Directivo"
+FOOTER = "Kala · Cartera y recaudo"
 
 
 @dataclass
@@ -39,6 +39,7 @@ class AgendaSlide:
     title: str
     items: list[tuple[str, str]]  # (pregunta, respuesta corta)
     source: str = ""
+    notes: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -54,6 +55,7 @@ class KpiSlide:
     source: str
     takeaway: str = ""
     chapter: str = ""
+    notes: list[str] = field(default_factory=list)  # guion del presentador
     points: list[str] = field(default_factory=list)  # decisiones, en tarjetas
 
 
@@ -66,6 +68,7 @@ class ChartsSlide:
     source: str
     insights: list[str] = field(default_factory=list)
     chapter: str = ""
+    notes: list[str] = field(default_factory=list)  # guion del presentador
 
 
 @dataclass
@@ -79,6 +82,7 @@ class ProposalSlide:
     source: str
     impact: Kpi | None = None
     chapter: str = ""
+    notes: list[str] = field(default_factory=list)  # guion del presentador
 
 
 @dataclass
@@ -87,6 +91,7 @@ class TextSlide:
     bullets: list[str]
     source: str = ""
     chapter: str = ""
+    notes: list[str] = field(default_factory=list)  # guion del presentador
 
 
 @dataclass
@@ -95,6 +100,7 @@ class TableSlide:
     table: pd.DataFrame
     source: str
     chapter: str = ""
+    notes: list[str] = field(default_factory=list)  # guion del presentador
     style: str = ""  # "" normal · "compact" para tablas largas · "large" para pocas filas
 
 
@@ -148,7 +154,7 @@ body {{ font-family: Poppins, 'Segoe UI', Arial, sans-serif; color: {BRAND["navy
 .point {{ flex: 1; border: 1px solid #E6ECF2; border-left: 4px solid {BRAND["primary"]};
   border-radius: 10px; padding: 12px 14px; font-size: 14px; line-height: 1.42; }}
 .figs {{ display: flex; gap: 24px; margin-top: 18px; justify-content: space-between; }}
-.figs img {{ width: 570px; height: 330px; }}
+.figs img {{ width: 570px; height: 385px; }}
 .figs.one img {{ width: 100%; height: 430px; object-fit: contain; }}
 .insights {{ display: flex; gap: 16px; margin-top: 18px; }}
 .insight {{ flex: 1; background: {BRAND["light"]}; border-radius: 12px; padding: 13px 16px;
@@ -303,12 +309,23 @@ def render_html(slides: list[Slide]) -> str:
     )
 
 
+def speaker_notes(slides: list[Slide]) -> str:
+    """Guion del presentador en Markdown: lo que se dice en cada slide y no está escrito en él."""
+    lines = ["# Notas del presentador", ""]
+    for number, slide in enumerate(slides, start=1):
+        notes = getattr(slide, "notes", [])
+        if notes:
+            lines += [f"## {number}. {slide.title}", "", *[f"- {n}" for n in notes], ""]
+    return "\n".join(lines)
+
+
 def build(slides: list[Slide], name: str = "kala_diagnostico", out_dir: Path = DECK_DIR) -> Path:
     """Escribe el HTML e imprime el PDF con Chrome headless. Devuelve la ruta del PDF."""
     out_dir.mkdir(parents=True, exist_ok=True)
     html_path = out_dir / f"{name}.html"
     pdf_path = out_dir / f"{name}.pdf"
     html_path.write_text(render_html(slides), encoding="utf-8")
+    (out_dir / "notas_presentador.md").write_text(speaker_notes(slides), encoding="utf-8")
     subprocess.run(
         [
             str(CHROME),

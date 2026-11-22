@@ -25,7 +25,7 @@ uv run python -m bc_libranza.bq Q00_verificacion_acceso --refresh   # verifica a
 | 2. Laboratorio | notebooks `01`–`06` (DuckDB local) | Hallazgos, reglas de limpieza, modelos |
 | 3. Consulta oficial | bloque `-- name: Qxx` en `sql/kala_queries.sql` | Cifra rastreable |
 | 4. Una consulta | `uv run python -m bc_libranza.bq Qxx --refresh` | Resultado desde BigQuery |
-| 5. Deck | `uv run python scripts/build_all.py --refresh` | `reports/deck/kala_diagnostico.pdf` |
+| 5. Deck | `uv run python scripts/build_all.py --refresh` | `reports/deck/kala_diagnostico.pdf` + `notas_presentador.md` |
 
 Calidad: `uv run ruff check .` · `uv run pytest`.
 
