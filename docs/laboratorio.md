@@ -52,7 +52,7 @@ deuda en mora alta 4,6% vs 1,3%), así que no es solo efecto de la pagaduría.
 
 Por qué no está en el deck: el caso exige que cada cifra se reproduzca con una consulta SQL; un
 modelo entrenado en Python no cumple esa condición. En el deck aparece su traducción reproducible:
-reglas (Q14) y Gini por variable (Q16). En la sustentación se puede mencionar como evidencia de la
+reglas (Q15) y Gini por variable (Q16). En la sustentación se puede mencionar como evidencia de la
 Propuesta 3.
 
 ## 4. Modelos explicativos y predictivos (notebook 07)
@@ -126,7 +126,7 @@ por construcción. Lo que se valida es lo que sí puede invalidar sus conclusion
 | Supuesto (logística) | Resultado | Veredicto |
 |---|---|---|
 | Independencia | 34% de los créditos comparten perfil con otro (posible mismo pensionado). Con errores agrupados por perfil, nada cambia; agrupando por **mes de desembolso**, deuda total y mora en buró dejan de ser significativas al 5% | Efectos centrales robustos; los de buró, **menos sólidos** |
-| Linealidad del logit (Box-Tidwell) | Lineales: edad, plazo, score. **No lineales: mesada** (p < 0,001) y cuota/mesada (p = 0,04) | Usar mesada por tramos o spline (coincide con el salto en $2 M de Q11) |
+| Linealidad del logit (Box-Tidwell) | Lineales: edad, plazo, score. **No lineales: mesada** (p < 0,001) y cuota/mesada (p = 0,04) | Usar mesada por tramos o spline (coincide con el salto en $2 M de los tramos de mesada) |
 | Multicolinealidad | VIF máximo 1,9 | Sin problema |
 | Eventos por variable | 658 / 11 = 60 (mínimo 10) | Suficiente |
 | Observaciones influyentes | 4,2% con Cook > 4/n. Sin el 1% más influyente, la **dirección** de edad, Cremil/Casur, mesada, plazo y score se mantiene, pero las **magnitudes** cambian (p. ej. mesada 2,0 → 1,4; plazo 1,2 → 1,7) | Leer los odds ratios como orden de magnitud, no como cifra exacta |

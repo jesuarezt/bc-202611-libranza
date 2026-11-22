@@ -24,3 +24,18 @@ def test_load_queries_rejects_duplicates(tmp_path):
 
 def test_deliverable_sql_parses():
     assert "Q00_verificacion_acceso" in load_queries()
+
+
+def test_question_reads_header():
+    from bc_libranza.sql_catalog import question
+
+    assert question("-- name: Q01\n-- Responde: ¿cómo está la cartera?\nSELECT 1") == (
+        "¿cómo está la cartera?"
+    )
+    assert question("SELECT 1") == ""
+
+
+def test_every_deliverable_query_declares_its_question():
+    from bc_libranza.sql_catalog import question
+
+    assert all(question(sql) for sql in load_queries().values())

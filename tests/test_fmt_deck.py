@@ -14,8 +14,9 @@ def test_colombian_formats():
 
 
 def test_render_html_escapes_and_shows_sources(tmp_path: Path):
-    figure = tmp_path / "f.svg"
-    figure.write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
+    svg = tmp_path / "f.svg"
+    svg.write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
+    figure = deck.Figure(svg=svg, png=tmp_path / "f.png", source="Q02")
     slides = [
         deck.TitleSlide("Diagnóstico", "Comité"),
         deck.KpiSlide("Cartera <hoy>", [deck.Kpi("$ 1,2 mil M", "Saldo")], source="Q01"),
@@ -26,7 +27,7 @@ def test_render_html_escapes_and_shows_sources(tmp_path: Path):
     page = deck.render_html(slides)
     assert page.count('class="slide') == 5
     assert "Cartera &lt;hoy&gt;" in page and "a &amp; b" in page
-    assert "Fuente:" not in page  # la trazabilidad va en el anexo, no en el pie
+    assert "Fuente: Q02 · sql/kala_queries.sql" in page  # cita bajo cada gráfico
     assert deck.sources(slides)[1] == (3, "Conclusión", "Q02")
-    assert "Por qué sí" in page and "Riesgos y límites" in page
+    assert "Por qué funciona" in page and "Qué cuidar y cómo lo resolvemos" in page
     assert "data:image/svg+xml;base64," in page

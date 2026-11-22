@@ -25,3 +25,12 @@ def load_queries(path: Path = SQL_FILE) -> dict[str, str]:
             raise ValueError(f"Consulta duplicada en {path.name}: {name}")
         queries[name] = text[match.start() : end].strip()
     return queries
+
+
+_QUESTION = re.compile(r"^--\s*Responde:\s*(.+)$", re.MULTILINE)
+
+
+def question(sql: str) -> str:
+    """La pregunta de negocio que responde la consulta (línea '-- Responde:' de su encabezado)."""
+    match = _QUESTION.search(sql)
+    return match.group(1).strip() if match else ""
