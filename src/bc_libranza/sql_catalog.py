@@ -34,3 +34,22 @@ def question(sql: str) -> str:
     """La pregunta de negocio que responde la consulta (línea '-- Responde:' de su encabezado)."""
     match = _QUESTION.search(sql)
     return match.group(1).strip() if match else ""
+
+
+def strip_comments(sql: str) -> str:
+    """Quita comentarios `--` (línea completa o al final) sin tocar el texto entre comillas."""
+    lines = []
+    for line in sql.splitlines():
+        quote, cut = None, len(line)
+        for i, char in enumerate(line):
+            if quote:
+                quote = None if char == quote else quote
+            elif char in "'\"`":
+                quote = char
+            elif line.startswith("--", i):
+                cut = i
+                break
+        code = line[:cut].rstrip()
+        if code:
+            lines.append(code)
+    return "\n".join(lines)

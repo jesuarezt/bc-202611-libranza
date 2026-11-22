@@ -39,3 +39,10 @@ def test_every_deliverable_query_declares_its_question():
     from bc_libranza.sql_catalog import question
 
     assert all(question(sql) for sql in load_queries().values())
+
+
+def test_strip_comments_keeps_strings_and_code():
+    from bc_libranza.sql_catalog import strip_comments
+
+    sql = "-- encabezado\nSELECT 'a--b' AS x,  -- comentario\n  1\n\n-- fin\nFROM t;"
+    assert strip_comments(sql) == "SELECT 'a--b' AS x,\n  1\nFROM t;"
