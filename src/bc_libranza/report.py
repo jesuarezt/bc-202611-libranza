@@ -66,6 +66,7 @@ FIGURE_SOURCES = {
     "m_p1_reglas": "Q16",
     "m_p1_meta": "Q15",
     "m_p2_judicial": "Q08",
+    "m_p2_meta": "Q16",
     "m_p3_gini": "Q17",
     "m_p4_calidad": "Q18",
     "a_mapa": "Q19",
@@ -503,40 +504,55 @@ def _problem(r: R) -> list[deck.Slide]:
     )
     mo = mora.set_index("tramo")
     factors = _q(r, "Q13_factores_riesgo")
-    base = factors["tasa_judicial_cartera"].iloc[0]
-    ranges = factors.groupby("variable")["tasa_judicial"].agg(bajo="min", alto="max")
-    f_tor = charts.tornado(
-        ranges.reset_index(),
+    seg_rate = factors.groupby("segmento")["tasa_judicial_segmento"].first()
+    labels = {
+        "Edad al desembolso": "Edad",
+        "Deuda en mora en otras entidades": "Deuda en mora (otras entidades)",
+        "Score de buró": "Score de buró",
+        "Mesada": "Mesada",
+    }
+    ranges = (
+        factors[factors["creditos"] >= 100]
+        .groupby(["variable", "segmento"])["tasa_judicial"]
+        .agg(bajo="min", alto="max")
+        .reset_index()
+        .assign(variable=lambda d: pd.Categorical(d["variable"].map(labels), list(labels.values())))
+        .sort_values(["variable", "segmento"])
+    )
+    f_rng = charts.dumbbell(
+        ranges,
         "variable",
+        "segmento",
         "bajo",
         "alto",
-        base=base,
-        title="% con caso judicial: mejor y peor tramo",
-        low_name="Menor riesgo",
-        high_name="Mayor riesgo",
+        "% con caso judicial, del mejor al peor tramo",
+        {CC: BRAND["negative"], REST: BRAND["navy"]},
     )
-    rg = ranges.loc[["Pagaduría", "Edad al desembolso"]]
+    rg = ranges.set_index(["variable", "segmento"])
+    rest_max = ranges.loc[ranges["segmento"] == REST, "alto"].max()
     mix = _q(r, "Q06_mezcla_cosechas").set_index("cosecha_trimestre")
     worst = mix["tasa_mora30_mob6"].idxmax()
     profile = deck.ChartsSlide(
-        "Lo que más anticipa un caso judicial: la pagaduría, la edad y las deudas en mora en otras entidades",
-        [_fig(f_tor, "p_factores"), _fig(f_mora, "p_perfil_mora")],
+        "En Cremil y Casur el riesgo es alto en cualquier perfil, y la edad y las deudas en mora lo disparan",
+        [_fig(f_rng, "p_factores"), _fig(f_mora, "p_perfil_mora")],
         source="Q06, Q12, Q13",
         chapter=CH2,
         insights=[
-            f"Cada barra va del tramo de menor al de mayor riesgo; la línea es el promedio ({fmt.pct(base)})",
-            f"Lo que más separa: la pagaduría ({fmt.pct(rg.loc['Pagaduría', 'bajo'])} a "
-            f"{fmt.pct(rg.loc['Pagaduría', 'alto'])}) y la edad ({fmt.pct(rg.loc['Edad al desembolso', 'bajo'])} a "
-            f"{fmt.pct(rg.loc['Edad al desembolso', 'alto'])})",
-            f"Y se suman: en Cremil y Casur, de {fmt.pct(mo.loc['Sin mora', CC])} sin deudas en mora a "
+            f"En el resto de pagadurías ningún perfil pasa de {fmt.pct(rest_max)} con caso judicial; en Cremil y "
+            f"Casur el promedio es {fmt.pct(seg_rate[CC])}",
+            f"Dentro de Cremil y Casur, la edad es lo que más separa: de {fmt.pct(rg.loc[('Edad', CC), 'bajo'])} "
+            f"(75 años o más) a {fmt.pct(rg.loc[('Edad', CC), 'alto'])} (menores de 56)",
+            f"Y las deudas en mora se suman: de {fmt.pct(mo.loc['Sin mora', CC])} sin mora a "
             f"{fmt.pct(mo.loc['$15 M o más', CC])} con $15 M o más (resto: {fmt.pct(mo.loc['Sin mora', REST])} a "
             f"{fmt.pct(mo.loc['$15 M o más', REST])})",
         ],
         notes=[
-            "Responde si el problema es la pagaduría o el perfil: son las dos cosas. El tornado ordena los datos "
-            "que se conocen al originar según cuánto cambia el riesgo entre su mejor y su peor tramo.",
-            "Pagaduría: Cremil y Casur vs el resto. Edad: 75 años o más vs menores de 56. Deuda en mora: sin mora vs "
-            "$15 M o más. Score de buró: 715 o más vs menos de 375. El score es el que menos separa.",
+            "Responde si el problema es la pagaduría o el perfil: son las dos cosas. Primero la pagaduría: el "
+            "peor perfil del resto de pagadurías no llega al promedio de Cremil y Casur. Después el perfil: dentro "
+            "de Cremil y Casur, ser joven o tener deudas en mora multiplica el riesgo.",
+            "Cómo leer el gráfico de la izquierda: cada línea va del tramo con menos casos judiciales al tramo con "
+            "más, para cada dato que se conoce al originar. Roja = Cremil y Casur; azul = resto. Solo tramos con "
+            "100 créditos o más.",
             f"Dato de contexto (consulta Q06): los créditos de {_quarter(worst)}, la cosecha con más mora, eran "
             f"{fmt.pct(mix.loc[worst, 'pct_cremil_casur'], 0)} de Cremil y Casur, frente a cerca de "
             f"{fmt.pct(mix['pct_cremil_casur'].median(), 0)} en una cosecha típica.",
@@ -700,9 +716,34 @@ def _plan(r: R) -> list[deck.Slide]:
     )
     causa = _q(r, "Q07_recaudo_por_causa").set_index("grupo_causa")
     s = share.set_index("estado_recaudo")["pct"]
+    goal = pd.DataFrame(
+        {
+            "grupo": [
+                "Toda la cartera hoy",
+                "Segmento de la alerta",
+                "Resto de la cartera",
+                "Meta: toda la cartera",
+            ],
+            "tasa": [
+                rate,
+                b["tasa_judicial_segmento"],
+                b["tasa_judicial_resto"],
+                b["tasa_judicial_resto"],
+            ],
+        }
+    )
+    f_goal = charts.bar(
+        goal,
+        "grupo",
+        "tasa",
+        "% de créditos con caso judicial: hoy y meta",
+        highlight={"Segmento de la alerta"},
+        value_format=".1%",
+        sort=False,
+    )
     p2 = deck.ProposalSlide(
         "Propuesta 2 · Consultar procesos judiciales (embargos y alimentos) antes de desembolsar",
-        [_fig(f_j, "m_p2_judicial", "tall")],
+        [_fig(f_j, "m_p2_judicial", "stack"), _fig(f_goal, "m_p2_meta", "stack")],
         pros=[
             f"Los casos judiciales son {fmt.cop(causa.loc[JUDICIAL, 'saldo_mora_90'])} de los "
             f"{fmt.cop(foto['saldo_mora_90'])} con más de 90 días de mora "

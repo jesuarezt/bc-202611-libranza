@@ -381,16 +381,17 @@ ORDER BY variable, tramo, segmento;
 
 
 -- name: Q13_factores_riesgo
--- Responde: ¿qué dato visible al originar mueve más el riesgo de caso judicial?
--- Métrica por variable × tramo (tramos fijos):
+-- Responde: dentro de Cremil y Casur y dentro del resto, ¿qué dato visible al originar mueve más el
+--   riesgo de caso judicial?
+-- Métrica por segmento × variable × tramo (tramos fijos):
 --   tasa_judicial = créditos en embargo/insolvente/descuento_voluntario ÷ créditos del tramo;
---   tasa_judicial_cartera = misma tasa sobre toda la cohorte madura (línea de referencia del tornado).
+--   tasa_judicial_segmento = misma tasa sobre todo el segmento (referencia).
 -- Filtros: cohorte madura (desembolso <= 2026-01-31). Buró sin obligaciones de Kala;
 --   en 'Deuda en mora en otras entidades' se excluyen los créditos sin obligaciones en buró;
 --   en 'Score de buró' se excluyen códigos < 150 o no numéricos (sin dato).
 WITH madura AS (
   SELECT
-    t.applicant_pension_fund,
+    IF(t.applicant_pension_fund IN ('Cremil', 'Casur'), 'Cremil y Casur', 'Resto de pagadurías') AS segmento,
     t.applicant_age,
     t.applicant_pension_income,
     SAFE_CAST(t.buro_risk_score AS INT64)                             AS score,
@@ -403,44 +404,44 @@ WITH madura AS (
   WHERE DATE(TIMESTAMP(t.origination_date)) <= DATE '2026-01-31'
 ),
 tramos AS (
-  SELECT judicial, 'Pagaduría' AS variable,
-    IF(applicant_pension_fund IN ('Cremil', 'Casur'), '1. Cremil y Casur', '2. Resto de pagadurías') AS tramo
-  FROM madura
-  UNION ALL
-  SELECT judicial, 'Edad al desembolso',
+  SELECT segmento, judicial, 'Edad al desembolso' AS variable,
     CASE WHEN applicant_age < 56 THEN '1. Menos de 56' WHEN applicant_age < 67 THEN '2. 56 a 66'
-         WHEN applicant_age < 75 THEN '3. 67 a 74' ELSE '4. 75 o más' END
+         WHEN applicant_age < 75 THEN '3. 67 a 74' ELSE '4. 75 o más' END AS tramo
   FROM madura
   UNION ALL
-  SELECT judicial, 'Deuda en mora en otras entidades',
+  SELECT segmento, judicial, 'Deuda en mora en otras entidades',
     CASE WHEN deuda_mora_buro <= 0 THEN '1. Sin mora' WHEN deuda_mora_buro < 2000000 THEN '2. Menos de $2 M'
          WHEN deuda_mora_buro < 15000000 THEN '3. $2 a 15 M' ELSE '4. $15 M o más' END
   FROM madura
   WHERE obligaciones_buro > 0
   UNION ALL
-  SELECT judicial, 'Mesada',
-    CASE WHEN applicant_pension_income < 1500000 THEN '1. Menos de $1,5 M'
-         WHEN applicant_pension_income < 2000000 THEN '2. $1,5 a 2 M'
-         WHEN applicant_pension_income < 3000000 THEN '3. $2 a 3 M'
-         WHEN applicant_pension_income < 4000000 THEN '4. $3 a 4 M'
-         ELSE '5. $4 M o más' END
+  SELECT segmento, judicial, 'Mesada',
+    CASE WHEN applicant_pension_income < 2000000 THEN '1. Menos de $2 M'
+         WHEN applicant_pension_income < 3000000 THEN '2. $2 a 3 M'
+         WHEN applicant_pension_income < 4000000 THEN '3. $3 a 4 M'
+         ELSE '4. $4 M o más' END
   FROM madura
   UNION ALL
-  SELECT judicial, 'Score de buró',
-    CASE WHEN score < 375 THEN '1. Menos de 375' WHEN score < 450 THEN '2. 375 a 449'
-         WHEN score < 540 THEN '3. 450 a 539' WHEN score < 715 THEN '4. 540 a 714' ELSE '5. 715 o más' END
+  SELECT segmento, judicial, 'Score de buró',
+    CASE WHEN score < 450 THEN '1. Menos de 450' WHEN score < 540 THEN '2. 450 a 539'
+         WHEN score < 715 THEN '3. 540 a 714' ELSE '4. 715 o más' END
   FROM madura
   WHERE score >= 150
+),
+segmentos AS (
+  SELECT segmento, AVG(judicial) AS tasa_judicial_segmento FROM madura GROUP BY segmento
 )
 SELECT
-  variable,
-  tramo,
-  COUNT(*)                                     AS creditos,
-  AVG(judicial)                                AS tasa_judicial,
-  (SELECT AVG(judicial) FROM madura)           AS tasa_judicial_cartera
-FROM tramos
-GROUP BY variable, tramo
-ORDER BY variable, tramo;
+  t.segmento,
+  t.variable,
+  t.tramo,
+  COUNT(*)                        AS creditos,
+  AVG(t.judicial)                 AS tasa_judicial,
+  ANY_VALUE(s.tasa_judicial_segmento) AS tasa_judicial_segmento
+FROM tramos AS t
+JOIN segmentos AS s USING (segmento)
+GROUP BY t.segmento, t.variable, t.tramo
+ORDER BY t.segmento, t.variable, t.tramo;
 
 
 -- name: Q14_hazard_por_segmento

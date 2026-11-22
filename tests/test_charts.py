@@ -93,3 +93,18 @@ def test_remaining_builders_return_figures():
         charts.gain_curve(curve, "fpr", "tpr", "t", gini=0.4),
     ]
     assert all(len(f.data) >= 1 for f in figures)
+
+
+def test_dumbbell_draws_one_range_per_category_and_series():
+    df = pd.DataFrame(
+        {
+            "factor": ["Edad", "Edad", "Score", "Score"],
+            "grupo": ["A", "B", "A", "B"],
+            "bajo": [0.01, 0.02, 0.03, 0.01],
+            "alto": [0.10, 0.05, 0.08, 0.04],
+        }
+    )
+    fig = charts.dumbbell(df, "factor", "grupo", "bajo", "alto", "t", {"A": "#f00", "B": "#00f"})
+    lines = [tr for tr in fig.data if tr.mode == "lines"]
+    assert len(lines) == 4
+    assert sum(tr.showlegend for tr in fig.data if tr.mode == "markers+text") == 2

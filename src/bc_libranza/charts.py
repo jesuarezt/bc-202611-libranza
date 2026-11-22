@@ -8,6 +8,7 @@ Todas las funciones reciben DataFrames ordenados ("tidy") y devuelven una figura
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import plotly.io as pio
@@ -82,9 +83,11 @@ def bar(
     title: str,
     highlight: set[str] | None = None,
     value_format: str = ",.0f",
+    sort: bool = True,
 ) -> go.Figure:
-    """Barras horizontales ordenadas; `highlight` pinta en rojo las categorías clave."""
-    data = df.sort_values(value)
+    """Barras horizontales (ordenadas por valor o, con `sort=False`, en el orden del df de arriba
+    abajo); `highlight` pinta en rojo las categorías clave."""
+    data = df.sort_values(value) if sort else df.iloc[::-1]
     colors = [
         BRAND["negative"] if highlight and c in highlight else BRAND["navy"] for c in data[category]
     ]
@@ -365,6 +368,57 @@ def tornado(
     fig.update_layout(title=title, barmode="overlay")
     fig.update_xaxes(tickformat=value_format, showgrid=True, gridcolor=BRAND["grid"])
     fig.update_yaxes(showgrid=False, ticksuffix="        ")
+    return fig
+
+
+def dumbbell(
+    df: pd.DataFrame,
+    category: str,
+    series: str,
+    low: str,
+    high: str,
+    title: str,
+    colors: dict[str, str],
+    value_format: str = ".1%",
+) -> go.Figure:
+    """Rango mínimo–máximo por categoría y serie: una línea con un punto en cada extremo."""
+    categories = list(dict.fromkeys(df[category]))[::-1]
+    offsets = np.linspace(0.18, -0.18, len(colors))
+    fig = go.Figure()
+    for (name, color), offset in zip(colors.items(), offsets, strict=True):
+        sub = df[df[series] == name].set_index(category).reindex(categories)
+        y = [categories.index(c) + offset for c in categories]
+        for x0, x1, yy in zip(sub[low], sub[high], y, strict=True):
+            fig.add_scatter(
+                x=[x0, x1],
+                y=[yy, yy],
+                mode="lines",
+                line={"color": color, "width": 6},
+                showlegend=False,
+                hoverinfo="skip",
+            )
+        for col, position in ((low, "middle left"), (high, "middle right")):
+            fig.add_scatter(
+                x=sub[col],
+                y=y,
+                mode="markers+text",
+                name=name,
+                legendgroup=name,
+                showlegend=col == high,
+                marker={"color": color, "size": 12},
+                text=[f"{v:{value_format}}".replace(".", ",") for v in sub[col]],
+                textposition=position,
+                textfont={"size": 11, "color": color},
+                cliponaxis=False,
+            )
+    fig.update_layout(title=title)
+    fig.update_yaxes(
+        tickvals=list(range(len(categories))),
+        ticktext=categories,
+        showgrid=False,
+        range=[-0.6, len(categories) - 0.4],
+    )
+    fig.update_xaxes(tickformat=".0%", showgrid=True, gridcolor=BRAND["grid"])
     return fig
 
 
