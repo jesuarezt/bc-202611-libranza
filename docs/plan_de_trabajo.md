@@ -4,103 +4,159 @@
 **Alcance de datos:** solo `kalaplatform-reporting.external_share.test_head_of_data`.
 **Entregables:** deck (.pptx → .pdf) + `sql/kala_queries.sql` (cada cifra del deck = una consulta).
 
-## 0. Línea ética del reloj
-- **Antes del reloj (permitido):** leer documentos, plan, hipótesis, herramientas, plantilla del deck.
-- **Dentro del reloj:** toda consulta a la tabla, todo resultado y toda conclusión.
+## 0. Principios
+1. **Dos capas.**
+   - *Capa Comité* (deck): toda cifra sale de una consulta de `kala_queries.sql`, ejecutable en BigQuery sin edición.
+   - *Capa Laboratorio* (notebooks + extracto local): exploración, modelos y validaciones. Si un hallazgo del laboratorio entra al deck, se reescribe como consulta SQL (p. ej. un modelo se traduce en una regla `CASE`).
+2. **Reloj.** Antes: documentos, plan, herramientas, plantillas. Dentro: toda consulta a la tabla y toda conclusión.
+3. **Ética de datos.** Extracto local solo en `data/raw/` (fuera de git), sin imprimir registros individuales, eliminado al cerrar el proceso.
 
 ## 1. Preguntas de datos (estructura y calidad) — primeros 30 min
 | # | Pregunta | Por qué importa |
 |---|---|---|
 | D1 | ¿`loan_number` es único? ¿Cuántos créditos, rango de originación? | Grano y alcance |
-| D2 | ¿Qué fechas de corte existen? ¿`LATEST_MONTH_END` cae en el mismo mes para todos? | Un crédito cancelado tiene su último cierre hace meses: la "foto actual" debe fijarse a un mes común |
-| D3 | ¿Cuántos cortes por crédito? ¿Hay huecos o duplicados por `bal_date`? | Evitar doble conteo |
+| D2 | ¿Qué fechas de corte existen? ¿`LATEST_MONTH_END` cae en el mismo mes para todos? | Un crédito cancelado tiene su último cierre hace meses: la foto actual se fija a un mes común |
+| D3 | ¿Cuántos cortes por crédito? ¿Huecos o duplicados por `bal_date`? | Evitar doble conteo |
 | D4 | Distribución de `reason_for_delinquency` (incl. nulos) | Base de la agrupación de causas |
-| D5 | Cruce `reason_for_delinquency` × bucket de mora del último cierre | Incoherencias = argumento de "una sola versión de la verdad" |
-| D6 | `pdp_totalCollectionEfficiency` vs `amountPaid / expectedAmountPaid` | Si el campo derivado falla, no se usa |
-| D7 | `buro_risk_score`: códigos bajos, nulos, no numéricos | Score limpio para segmentar |
-| D8 | `monthlyInstallment` vs `loan_instalment` vs mesada: escala | Decidir si sirve para carga financiera |
+| D5 | Cruce `reason_for_delinquency` × bucket del último cierre | Incoherencias = "no hay una sola versión de la verdad" |
+| D6 | `pdp_totalCollectionEfficiency` vs `amountPaid / expectedAmountPaid` | Si el derivado falla, no se usa |
+| D7 | `buro_risk_score`: códigos bajos, nulos, no numéricos | Score limpio para segmentar y medir Gini |
+| D8 | `monthlyInstallment` vs `loan_instalment` vs mesada: escala | ¿Sirve para carga financiera? |
 | D9 | Edad, mesada, plazo, monto: rangos y atípicos | Datos imposibles = fallas de originación |
-| D10 | Prefijos de producto (`PPP`) y su mezcla | Única segmentación por producto |
-| D11 | Pagadurías: concentración | Riesgo de concentración |
+| D10 | Prefijos de producto (`PPP`) | Única segmentación por producto |
+| D11 | Pagadurías y ciudades: concentración y escritura | Concentración; viabilidad del mapa |
 
 ## 2. Preguntas de negocio
-**Estado de la cartera**
-- N1. ¿Cuánto se ha desembolsado y cuánto capital vivo hay hoy? ¿Cómo ha crecido mes a mes?
-- N2. ¿Qué % del saldo está en mora 30+ y 90+ (PAR30 / PAR90)? ¿Tendencia?
-- N3. ¿Las cosechas recientes se comportan peor que las antiguas al mismo MOB?
+**Estado de la cartera:** N1 desembolsos y capital vivo, crecimiento · N2 PAR30/PAR90 y tendencia · N3 cosechas recientes vs antiguas a igual MOB.
+**Dónde se pierde recaudo:** N4 esperado vs recaudado y causas · N5 controlable vs no controlable · N6 pagadurías · N7 tiempo de incorporación y no-pago de primera cuota.
+**A quién no prestar:** N8 perfil del que cae (edad × plazo, cuota/mesada, score, libranzas y mora previa en buró) · N9 regla simple que evita más pérdida con menos volumen sacrificado.
 
-**Dónde se pierde recaudo**
-- N4. Recaudo esperado vs recibido acumulado: ¿cuánto dinero falta y en qué causas se concentra?
-- N5. ¿Qué parte de la pérdida es **controlable** por Kala (operación/incorporación) vs **no controlable** (vida, judicial, insolvencia)?
-- N6. ¿Qué pagadurías concentran el problema (en tasa y en pesos)?
-- N7. ¿Cuánto tarda un crédito en incorporarse? ¿Cuántos nunca pagan su primera cuota?
+## 3. Agrupación de causas (propuesta, se declara en el deck)
+| Grupo | Valores |
+|---|---|
+| Normal | incorporado, NULL |
+| Cerrado | cancelado |
+| En curso | cosecha_nueva |
+| Operativo — controlable Kala | pendiente_listado, pendiente_baja_de_tercero, error_operativo, error_simulador, credito_incompleto, sin_identificar |
+| Pagaduría | error_pagaduria, restriccion_de_descuentos |
+| Margen / capacidad | endeudamiento_simultaneo, descuento_priorizado, aumento_de_ley, disminucion_por_salario |
+| Judicial / legal | embargo, descuento_voluntario, insolvente |
+| Vida de la mesada | fallecido, suspension_pension_permanente |
+| Fraude | fraude |
 
-**A quién no deberíamos haber prestado**
-- N8. Perfil del crédito que cae en mora: edad × plazo, cuota/mesada, score, nº de libranzas en buró, mora previa en buró.
-- N9. ¿Qué regla simple de originación habría evitado la mayor pérdida con el menor sacrificio de volumen?
-
-## 3. Agrupación de causas (propuesta, a declarar en el deck)
-| Grupo | Valores | Lectura |
-|---|---|---|
-| Normal | incorporado, NULL | Recaudo por nómina operando |
-| Cerrado | cancelado | Fuera de la cartera viva |
-| En curso | cosecha_nueva | Aún no debe descontarse |
-| Operativo — controlable Kala | pendiente_listado, pendiente_baja_de_tercero, error_operativo, error_simulador, credito_incompleto, sin_identificar | Se arregla con procesos |
-| Pagaduría | error_pagaduria, restriccion_de_descuentos | Se gestiona con la pagaduría |
-| Margen / capacidad | endeudamiento_simultaneo, descuento_priorizado, aumento_de_ley, disminucion_por_salario | Política de originación |
-| Judicial / legal | embargo, descuento_voluntario, insolvente | Prelación legal; mitigable con filtros |
-| Vida de la mesada | fallecido, suspension_pension_permanente | Riesgo actuarial; seguro |
-| Fraude | fraude | Control de originación |
-
-## 4. Hipótesis (se confirman o descartan con datos)
-| # | Hipótesis | Cómo se prueba | Si se confirma → acción |
+## 4. Hipótesis
+| # | Hipótesis | Prueba | Acción si se confirma |
 |---|---|---|---|
-| H1 | La mayor fuga de recaudo es **operativa** (incorporación), no de voluntad de pago | $ esperado − recaudado por grupo de causa | Célula de incorporación, SLA por pagaduría |
-| H2 | Pocas pagadurías concentran la mora (entes territoriales / aseguradoras peor que Colpensiones/Fopep) | PAR30 y brecha por pagaduría, con volumen | Límites o condiciones por pagaduría |
-| H3 | Las cosechas del crecimiento acelerado son peores a igual MOB | Curva % 30+ por cosecha vs MOB | Ajustar política / canal |
-| H4 | Edad + plazo largo dispara la causa `fallecido` | Tasa por edad final (edad + plazo/12) | Tope edad final, seguro de vida |
-| H5 | Carga alta (cuota/mesada) y muchas libranzas previas → margen tomado / priorizado | Tasa por quintil de carga y nº libranzas en buró | Regla de capacidad mínima residual |
-| H6 | Mal comportamiento en buró (mora 12m, castigos) predice mora en Kala | Mora Kala por peor mora 12m en buró | Filtro de buró en originación |
-| H7 | Muchos créditos nunca se incorporan: mora temprana (MOB ≤ 3) | % que nunca registra pago | Control antes de desembolsar |
-| H8 | `reason_for_delinquency` y los días de mora no cuentan la misma historia | Cruce estado × bucket | Gobierno de datos: una sola versión |
-| H9 | Compra de cartera queda atrapada en `pendiente_baja_de_tercero` | Causa por producto (prefijo) | Desembolso condicionado a baja del tercero |
+| H1 | La mayor fuga de recaudo es operativa (incorporación), no voluntad de pago | Brecha $ por grupo de causa | Célula de incorporación, SLA por pagaduría |
+| H2 | Pocas pagadurías concentran la mora | PAR30 y brecha por pagaduría | Límites/condiciones por pagaduría |
+| H3 | Cosechas del crecimiento son peores a igual MOB | Curvas S por cosecha | Ajustar política/canal |
+| H4 | Edad + plazo largo dispara `fallecido` | Tasa por edad al vencimiento | Tope de edad final, seguro |
+| H5 | Carga alta + libranzas previas → margen tomado/priorizado | Tasa por quintil de carga y nº libranzas | Margen residual mínimo |
+| H6 | Mal comportamiento en buró predice mora Kala | Mora por peor mora 12m en buró; Gini | Filtro de buró |
+| H7 | Muchos créditos nunca se incorporan | % sin pago a MOB 3 | Validar incorporación antes de desembolsar |
+| H8 | Estado de recaudo y días de mora no cuadran | Cruce estado × bucket | Gobierno de datos |
+| H9 | Compra de cartera atrapada en `pendiente_baja_de_tercero` | Causa por producto | Desembolso condicionado a la baja |
+| H10 | El score de buró discrimina poco en esta población | Gini del score vs mala | Score propio (buró + variables de libranza) |
 
-## 5. Definiciones de métricas (borrador)
-- **Corte de reporte:** último cierre de mes común a la cartera (`MAX(bal_date)` con `balance_type_v2` en `MONTH_END`/`LATEST_MONTH_END`).
-- **Cartera vigente:** Σ `bal_principal` en el corte, créditos con saldo > 0.
-- **PAR30 / PAR90:** Σ `bal_principal` con `pdp_daysPastDue` ≥ 30 / ≥ 90 ÷ cartera vigente.
+## 5. Catálogo de análisis y gráficos
+Prioridad: **M** = imprescindible en las 4 h · **S** = si el tiempo da · **L** = laboratorio / post-entrega.
+
+| Análisis | Gráfico | Capa | Prior. | Responde |
+|---|---|---|---|---|
+| Univariado de originación (monto, plazo, edad, mesada, cuota/mesada, score) | Histograma + boxplot por pagaduría | Lab → deck si hay hallazgo | M | D9, N8 |
+| Estados de recaudo | Barras horizontales ordenadas ($ y nº) | Comité | M | N4 |
+| Serie de cartera y PAR | Línea (saldo) + línea (PAR30/90) | Comité | M | N1, N2 |
+| Matriz de cosechas | **Heatmap** cosecha × MOB (% 30+) | Comité | M | N3 |
+| Curvas S de mora acumulada | Líneas por cosecha vs MOB | Comité | M | N3, H3 |
+| Cascada esperado → recaudado | Waterfall por grupo de causa | Comité | M | N4, N5, H1 |
+| Pagaduría × causa | **Heatmap** (% del saldo) | Comité | M | N6, H2 |
+| Roll rates | **Heatmap** bucket(t) → bucket(t+1) | Comité | S | Severidad, curas |
+| Hazard por MOB | Línea de probabilidad condicional de entrar a 90+ | Comité (SQL) | S | Cuándo se rompe el crédito |
+| Poder discriminante del score | Curva ROC/CAP + **Gini** | Comité (SQL) | S | H6, H10 |
+| Edad al vencimiento | Scatter edad × plazo, color = fallecido | Comité | S | H4 |
+| Concentración de cartera | Curva de Lorenz + Gini/HHI por pagaduría | Comité | S | Riesgo de concentración |
+| Mapa de cartera y mora | **Choropleth por departamento** (saldo, PAR30) | Comité si la normalización entra en SQL | S | Dónde crecer / dónde frenar |
+| Supervivencia Kaplan-Meier | Curvas por segmento (pagaduría, edad, score) | Lab | L | Tiempo a default |
+| Scorecard WoE/IV + logística | Tabla IV, ROC, regla resultante | Lab → regla SQL en el deck | L/S | N9 |
+| Gradient boosting vs scorecard | ROC comparada | Lab | L | Techo de poder predictivo |
+| Competencia en buró | Barras de acreedores de libranza más frecuentes | Comité | S | Estrategia comercial |
+
+### Indicadores que se reportan (definiciones en el deck)
+- **Corte de reporte:** último cierre de mes común (`MAX(bal_date)` en `MONTH_END`/`LATEST_MONTH_END`).
+- **Cartera vigente:** Σ `bal_principal` en el corte, saldo > 0.
+- **PAR30 / PAR90:** Σ capital con mora ≥ 30 / ≥ 90 ÷ cartera vigente.
 - **Brecha de recaudo:** Σ (`pdp_expectedAmountPaid` − `pdp_amountPaid`) en el último cierre de cada crédito.
-- **Eficiencia de recaudo:** Σ `pdp_amountPaid` ÷ Σ `pdp_expectedAmountPaid` (calculada, no el campo derivado, salvo validación).
-- **Cosecha:** mes de `origination_date`; **MOB:** meses entre desembolso y `bal_date`.
+- **Eficiencia de recaudo:** Σ recaudado ÷ Σ esperado (calculada).
+- **Mala (para Gini/hazard):** alcanzar 90+ dentro de los primeros 12 MOB; solo cosechas con ≥ 12 MOB observados (evita sesgo por censura).
+- **Hazard(t):** créditos que entran a 90+ en MOB t ÷ créditos aún no malos en MOB t−1.
+- **Gini = 2·AUC − 1:** qué tan bien ordena una variable a buenos y malos (0 = azar, 1 = perfecto).
+- **Pérdida esperada proxy:** EAD × PD(12m por hazard) × LGD supuesta (se declara el supuesto; el dataset no trae recuperaciones).
+- **Roll rate / cura:** % que pasa de un bucket al siguiente / vuelve a al día en el mes siguiente.
 
-## 6. Estructura del deck (≈12 slides, 30–40 min)
-1. Resumen ejecutivo: 3 cifras + 3 decisiones
-2. La cartera hoy: tamaño, crecimiento, PAR30/PAR90
-3. Cosechas: ¿empeoramos al crecer?
-4. Dónde se pierde el recaudo: esperado → recaudado por causa
-5. Controlable vs no controlable
-6. Pagadurías: dónde se concentra
-7. A quién no prestar: perfiles de riesgo
-8. Calidad del dato: por qué hoy no hay una sola versión de la verdad
-9. Qué haría: plan 30-60-90 días con impacto en $
-10. Definiciones, supuestos y lo que el dataset no responde
-11. Anexo: trazabilidad cifra → consulta
+## 6. De los hallazgos a estrategia de negocio
+| Idea | Se apoya en | Valor |
+|---|---|---|
+| Política de originación por reglas (edad al vencimiento, margen residual, buró) | H4, H5, H6, scorecard | Menos pérdida a costo de volumen medido |
+| Condiciones por pagaduría (límites, plazo, precio) | H2, heatmap pagaduría × causa | Riesgo/precio alineado |
+| Control de incorporación (SLA, alertas MOB 1–3) | H1, H7, hazard | Recaudo recuperado en $ |
+| Desembolso condicionado en compra de cartera | H9 | Menos créditos atrapados |
+| Defensa de cartera y retanqueo a buenos pagadores | Cancelados tempranos, comportamiento | Retener ingreso |
+| Inteligencia competitiva desde buró (quién compite por el mismo pensionado) | `outstanding_loans` con `is_libranza` | Objetivos de compra de cartera |
+| Seguro/fianza calibrado con mortalidad observada | H4 + tablas de mortalidad (citar) | Cubrir riesgo no controlable |
+| Una sola versión de la verdad (capa semántica + tablero Looker) | H8, calidad del dato | Gobierno de datos; reporte a inversionistas de la titularización |
 
-## 7. Agenda de las 4 horas
+## 7. Estructura del repo
+```
+sql/kala_queries.sql          # entregable: consultas nombradas Qxx
+src/bc_libranza/
+  config.py, sql_catalog.py, bq.py   # (hecho) conexión y ejecución
+  charts.py                    # tema Kala + funciones: barras, hist/box, heatmap,
+                               #   líneas de cosecha, waterfall, choropleth, ROC/Lorenz
+  extract.py                   # descarga de la tabla a parquet local
+  local_db.py                  # DuckDB sobre el parquet: tablas planas loans/balances/bureau
+  geo.py                       # normalización de ciudad → departamento (DIVIPOLA)
+  metrics.py                   # Gini/KS/AUC, WoE/IV (laboratorio)
+  survival.py                  # Kaplan-Meier / hazard (laboratorio)
+  deck.py                      # arma el .pptx con python-pptx
+scripts/build_all.py           # consultas → figuras → deck, de punta a punta
+notebooks/
+  01_perfilado_calidad.ipynb
+  02_cartera_cosechas.ipynb
+  03_recaudo_causas.ipynb
+  04_riesgo_originacion.ipynb  # univariado, Gini, scorecard
+  05_supervivencia.ipynb
+  06_geografia.ipynb
+assets/geo/                    # GeoJSON departamentos + DIVIPOLA (públicos, citados)
+reports/figures/, reports/deck/  # salidas (fuera de git)
+docs/                          # diccionario JSON, plan, definiciones
+```
+
+## 8. Descarga local de la fuente
+- **Cómo:** lectura directa de la tabla (`list_rows` → Arrow → parquet en `data/raw/`), que conserva los arreglos anidados y no ejecuta consultas. DuckDB local crea tablas planas para Python.
+- **Para qué:** iterar sin costo, laboratorio y preguntas posteriores a la presentación. El SQL entregable y las consultas en vivo se validan siempre en BigQuery (el dialecto de DuckDB no es igual).
+- **Cuándo:** en el minuto 0 del reloj (toma minutos), no antes.
+- **Gobierno:** preguntar a Kala si no hay inconveniente; fuera de git; se borra al cerrar el proceso.
+
+## 9. Agenda de las 4 horas
 | Tramo | Bloque | Salida |
 |---|---|---|
-| 0:00–0:30 | Perfilado y calidad (D1–D11) | Corte de reporte fijado; supuestos anotados |
-| 0:30–1:30 | Estado de cartera, cosechas, brecha de recaudo (N1–N5) | Q01–Q08 |
-| 1:30–2:30 | Pagadurías y perfiles de riesgo (N6–N9, H2–H7) | Q09–Q15 |
-| 2:30–3:15 | Gráficos + redacción del deck | Deck v1 |
-| 3:15–3:45 | Reproducibilidad: correr todo el .sql y cruzar cada cifra | Verificación cifra a cifra |
-| 3:45–4:00 | Margen, exportar PDF, enviar | Correo de entrega |
+| 0:00–0:10 | Descarga local + Q00 | Extracto y conteos |
+| 0:10–0:40 | Perfilado y calidad (D1–D11) | Corte de reporte fijado; supuestos |
+| 0:40–1:40 | Cartera, cosechas (heatmap + curvas S), cascada de recaudo | Prioridad M |
+| 1:40–2:30 | Pagadurías, perfiles de riesgo, Gini del score, roll/hazard | Prioridad M/S |
+| 2:30–3:15 | Figuras finales + deck | Deck v1 |
+| 3:15–3:45 | Reproducibilidad cifra por cifra | Verificación |
+| 3:45–4:00 | Margen, exportar PDF, enviar | Entrega |
 
-**Regla de priorización:** si a las 2:30 una hipótesis no está clara, se descarta y se menciona como "siguiente paso".
+**Regla de corte:** lo que a las 2:30 no esté claro pasa a "siguientes pasos". Prioridad L se trabaja después de la entrega (preparación de la sustentación).
 
-## 8. Preparación antes del reloj
-- [x] Ambiente, conexión BigQuery, tema visual Kala, catálogo SQL
+## 10. Preparación antes del reloj
+- [x] Ambiente, conexión BigQuery, tema Kala, catálogo SQL
 - [x] Diccionario en `docs/data_dictionary.json`
-- [ ] Plantilla del deck con identidad Kala (portada, slide de cifra, slide de gráfico, definiciones)
-- [ ] Funciones de gráfico reutilizables (barras, curvas de cosecha, cascada esperado→recaudado)
-- [ ] Script que corre todas las consultas del .sql y regenera las figuras de punta a punta
+- [ ] `charts.py`: funciones de gráficos probadas con datos sintéticos
+- [ ] `extract.py` + `local_db.py` (probados con datos sintéticos)
+- [ ] `assets/geo/`: GeoJSON de departamentos + DIVIPOLA, y `geo.py`
+- [ ] `metrics.py` (Gini/KS/IV) y `survival.py` con tests
+- [ ] Plantilla del deck (`deck.py`) con identidad Kala
+- [ ] `scripts/build_all.py`
+- [ ] Notebooks esqueleto 01–06
