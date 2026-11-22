@@ -80,6 +80,9 @@ Prioridad: **M** = imprescindible en las 4 h · **S** = si el tiempo da · **L**
 | Scorecard WoE/IV + logística | Tabla IV, ROC, regla resultante | Lab → regla SQL en el deck | L/S | N9 |
 | Gradient boosting vs scorecard | ROC comparada | Lab | L | Techo de poder predictivo |
 | Competencia en buró | Barras de acreedores de libranza más frecuentes | Comité | S | Estrategia comercial |
+| Composición de mora por MOB / cosecha | **Barras apiladas al 100%** por bucket (la "otra cara" de la curva S) | Comité | M | N2, N3 |
+| Flujo del crédito | **Sankey** desembolso → estado de recaudo → bucket de mora | Comité | S | N4, N7, H7 |
+| Sensibilidad por factor | **Tornado**: mora 90+ del mejor vs peor segmento de cada variable frente al promedio | Comité | S | N8, N9 |
 
 ### Indicadores que se reportan (definiciones en el deck)
 - **Corte de reporte:** último cierre de mes común (`MAX(bal_date)` en `MONTH_END`/`LATEST_MONTH_END`).
@@ -126,10 +129,14 @@ notebooks/
   04_riesgo_originacion.ipynb  # univariado, Gini, scorecard
   05_supervivencia.ipynb
   06_geografia.ipynb
-assets/geo/                    # GeoJSON departamentos + DIVIPOLA (públicos, citados)
+assets/geo/                    # GeoJSON departamentos + DIVIPOLA (públicos, citados en SOURCES.md)
 reports/figures/, reports/deck/  # salidas (fuera de git)
 docs/                          # diccionario JSON, plan, definiciones
 ```
+
+**Repos de terceros:** viven fuera del repo en `../_refs_kala/` (consulta, nunca dependencia ni código copiado):
+`colombian_map` (TopoJSON DANE), `geo_colombia_gist` (GeoJSON departamentos), `scorecardpy` (referencia WoE/IV), `divipola/`.
+Al repo solo entran los archivos de datos estrictamente necesarios, con fuente citada.
 
 ## 8. Descarga local de la fuente
 - **Cómo:** lectura directa de la tabla (`list_rows` → Arrow → parquet en `data/raw/`), que conserva los arreglos anidados y no ejecuta consultas. DuckDB local crea tablas planas para Python.
@@ -153,9 +160,10 @@ docs/                          # diccionario JSON, plan, definiciones
 ## 10. Preparación antes del reloj
 - [x] Ambiente, conexión BigQuery, tema Kala, catálogo SQL
 - [x] Diccionario en `docs/data_dictionary.json`
-- [ ] `charts.py`: funciones de gráficos probadas con datos sintéticos
+- [x] `charts.py`: barras, 100% apiladas, histograma, boxplot, heatmap, líneas/curvas S, cascada, tornado, Sankey, ROC/Lorenz, mapa (probados con datos sintéticos)
 - [ ] `extract.py` + `local_db.py` (probados con datos sintéticos)
-- [ ] `assets/geo/`: GeoJSON de departamentos + DIVIPOLA, y `geo.py`
+- [x] `assets/geo/`: GeoJSON de departamentos + DIVIPOLA
+- [ ] `geo.py`: normalización de ciudad → departamento
 - [ ] `metrics.py` (Gini/KS/IV) y `survival.py` con tests
 - [ ] Plantilla del deck (`deck.py`) con identidad Kala
 - [ ] `scripts/build_all.py`
