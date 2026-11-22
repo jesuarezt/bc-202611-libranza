@@ -154,13 +154,12 @@ body {{ font-family: Poppins, 'Segoe UI', Arial, sans-serif; color: {BRAND["navy
   justify-content: center; padding-left: 80px; }}
 .section h1 {{ font-size: 36px; }}
 .section p {{ font-size: 18px; margin-top: 16px; max-width: 860px; }}
-.agenda {{ margin-top: 40px; display: grid; gap: 22px;
-  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); }}
-.agenda .item {{ border: 1px solid #E6ECF2; border-top: 5px solid {BRAND["primary"]};
-  border-radius: 14px; padding: 26px 24px; min-height: 230px; }}
-.agenda .n {{ font-size: 34px; font-weight: 700; color: {BRAND["primary"]}; }}
-.agenda .q {{ font-size: 22px; font-weight: 600; margin: 10px 0 12px; }}
-.agenda .a {{ font-size: 16px; line-height: 1.5; color: #34465A; }}
+.agenda {{ margin-top: 34px; display: flex; flex-direction: column; gap: 18px; }}
+.agenda .item {{ display: flex; align-items: center; gap: 30px; border: 1px solid #E6ECF2;
+  border-left: 6px solid {BRAND["primary"]}; border-radius: 14px; padding: 24px 30px; }}
+.agenda .n {{ font-size: 42px; font-weight: 700; color: {BRAND["primary"]}; min-width: 70px; }}
+.agenda .q {{ font-size: 23px; font-weight: 600; margin-bottom: 6px; }}
+.agenda .a {{ font-size: 16px; line-height: 1.45; color: #34465A; }}
 .kpis {{ display: flex; gap: 22px; margin-top: 40px; }}
 .kpi {{ flex: 1; background: {BRAND["light"]}; border-radius: 16px; padding: 28px 26px; }}
 .kpi .v {{ font-size: 38px; font-weight: 700; color: {BRAND["primary"]}; }}
@@ -251,8 +250,8 @@ def _body(slide: Slide) -> tuple[str, str, str]:
             return "section", f"<h1>{_e(slide.title)}</h1><p>{_e(slide.subtitle)}</p>", ""
         case AgendaSlide():
             items = "".join(
-                f'<div class="item"><div class="n">{i:02d}</div><div class="q">{_e(q)}</div>'
-                f'<div class="a">{_e(a)}</div></div>'
+                f'<div class="item"><div class="n">{i:02d}</div><div><div class="q">{_e(q)}</div>'
+                f'<div class="a">{_e(a)}</div></div></div>'
                 for i, (q, a) in enumerate(slide.items, start=1)
             )
             return "", _head(slide.title, "") + f'<div class="agenda">{items}</div>', slide.source

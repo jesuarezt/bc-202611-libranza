@@ -272,6 +272,7 @@ def lines(
     highlight: set[str] | None = None,
     end_labels: bool = True,
     label_format: str | None = None,
+    order: list[str] | None = None,
 ) -> go.Figure:
     """Una línea por serie (curvas S, hazard por MOB); `highlight` resalta series en rojo.
 
@@ -279,6 +280,8 @@ def lines(
     natural para cosechas. `end_labels` escribe el último valor de cada serie al final de la línea.
     """
     groups = list(df.sort_values(x).groupby(series, sort=True))
+    if order:  # orden explícito de las series (p. ej. cronológico)
+        groups.sort(key=lambda g: order.index(g[0]))
     palette = (
         SERIES
         if len(groups) <= len(SERIES)
@@ -548,11 +551,15 @@ def save_figure(
     """
     width, height = SIZES[size]
     if size != "full":
+        compact = {"l": 50, "r": 15, "t": 62, "b": 35}
+        own = fig.layout.margin  # respeta los márgenes que el gráfico ya definió
         fig.update_layout(
             font_size=11,
             title_font_size=13,
             legend_font_size=10,
-            margin={"l": 50, "r": 15, "t": 62, "b": 35},
+            margin={
+                k: getattr(own, k) if getattr(own, k) is not None else v for k, v in compact.items()
+            },
         )
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []

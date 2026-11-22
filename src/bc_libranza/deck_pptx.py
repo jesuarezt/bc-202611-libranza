@@ -167,26 +167,25 @@ def _render(prs, slide_data: deck.Slide, number: int) -> None:
             _text(slide, 80, 360, 900, 40, slide_data.subtitle, 18)
             return
         case deck.AgendaSlide():
-            top = _head(slide, slide_data.title, "") + 20
-            gap, n = 22, len(slide_data.items)
-            width = (CONTENT_W - gap * (n - 1)) / n
+            y = _head(slide, slide_data.title, "") + 14
             for i, (question, answer) in enumerate(slide_data.items, start=1):
-                x = MARGIN + (i - 1) * (width + gap)
-                _box(slide, x, top, width, 240, WHITE, line=_rgb("#E6ECF2"))
-                _box(slide, x, top, width, 6, PRIMARY, rounded=False)
+                _box(slide, MARGIN, y, CONTENT_W, 112, WHITE, line=_rgb("#E6ECF2"))
+                _box(slide, MARGIN, y, 6, 112, PRIMARY, rounded=False)
                 _text(
                     slide,
-                    x + 24,
-                    top + 26,
-                    width - 48,
-                    40,
+                    MARGIN + 30,
+                    y,
+                    80,
+                    112,
                     f"{i:02d}",
-                    34,
+                    42,
                     bold=True,
                     color=PRIMARY,
+                    anchor=MSO_ANCHOR.MIDDLE,
                 )
-                _text(slide, x + 24, top + 80, width - 48, 60, question, 21, bold=True)
-                _text(slide, x + 24, top + 150, width - 48, 80, answer, 15)
+                _text(slide, MARGIN + 130, y + 24, CONTENT_W - 160, 32, question, 23, bold=True)
+                _text(slide, MARGIN + 130, y + 62, CONTENT_W - 160, 30, answer, 16)
+                y += 130
         case deck.KpiSlide():
             top = _head(slide, slide_data.title, slide_data.chapter) + 20
             gap, n = 22, len(slide_data.kpis)

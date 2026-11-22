@@ -2,11 +2,11 @@
 
 Responde el encargo en su orden: (1) estado de la cartera, (2) dónde está el problema de recaudo,
 (3) qué haría. Estructura: portada → agenda → 1. estado (crecimiento, mora, cosechas) →
-2. problema (causa → concentración → perfil → velocidad → diagnóstico) → 3. plan (meta, cuatro
-propuestas, hoja de ruta, decisión) → anexos.
+2. problema (causa → concentración → perfil → velocidad → diagnóstico) → 3. plan (cuatro
+propuestas, la primera define la meta; hoja de ruta; decisión) → anexos.
 
-En pantalla van frases cortas; la explicación va en `notes` (guion del presentador).
-`results` es {nombre_consulta: DataFrame}: ninguna cifra del deck se escribe a mano.
+Reglas: cada viñeta remite al gráfico de donde sale su cifra; lo que no está en pantalla va en
+`notes` (guion). `results` es {nombre_consulta: DataFrame}: ninguna cifra se escribe a mano.
 """
 
 import pandas as pd
@@ -18,6 +18,7 @@ R = dict[str, pd.DataFrame]
 JUDICIAL = "Judicial/legal"
 CREMIL_CASUR = ["Cremil", "Casur"]
 CC, REST = "Cremil y Casur", "Resto de pagadurías"
+WITHOUT = "Sin Cremil/Casur con mora en otras entidades"
 CH1 = "1 · Estado de la cartera"
 CH2 = "2 · Dónde está el problema de recaudo"
 CH3 = "3 · Qué haría"
@@ -45,7 +46,7 @@ VARIABLES = {
     "score_buro": "Score de buró (DataCrédito)",
     "castigadas_buro": "Obligaciones castigadas",
 }
-
+QUARTERS = {"T1": "ene–mar", "T2": "abr–jun", "T3": "jul–sep", "T4": "oct–dic"}
 
 # Consulta que produce cada gráfico: se cita debajo del gráfico en el PDF y el PPTX.
 FIGURE_SOURCES = {
@@ -62,9 +63,8 @@ FIGURE_SOURCES = {
     "p_perfil_edad": "Q12",
     "p_perfil_mora": "Q12",
     "p_velocidad": "Q13",
-    "m_meta": "Q14",
     "m_p1_reglas": "Q15",
-    "m_p1_tasas": "Q15",
+    "m_p1_meta": "Q14",
     "m_p2_judicial": "Q08",
     "m_p3_gini": "Q16",
     "m_p4_calidad": "Q17",
@@ -85,16 +85,49 @@ def _month(value) -> str:
     return fmt.month(str(value)[:7])
 
 
+def _quarter(label: str) -> str:
+    """'2026T1' → 'ene–mar 2026'."""
+    return f"{QUARTERS[label[4:]]} {label[:4]}"
+
+
+def _decimal(value: float) -> str:
+    return f"{value:.1f}".replace(".", ",")
+
+
+def _mark_month(fig, df: pd.DataFrame, value: str, mob: int = 12) -> None:
+    """Línea vertical en el mes `mob` con el valor de cada serie: de ahí salen las cifras citadas."""
+    fig.add_vline(x=mob, line_dash="dot", line_color=BRAND["neutral"], line_width=1)
+    for y in df.loc[df["mob"] == mob, value]:
+        fig.add_annotation(
+            x=mob,
+            y=y,
+            text=f"<b>{fmt.pct(y)}</b>",
+            showarrow=True,
+            arrowhead=0,
+            ax=-34,
+            ay=-16,
+            font={"size": 11, "color": BRAND["navy"]},
+            bgcolor="white",
+        )
+    fig.add_annotation(
+        x=mob,
+        y=0.02,
+        yref="paper",
+        text=f"mes {mob}",
+        showarrow=False,
+        xanchor="left",
+        yanchor="bottom",
+        xshift=4,
+        font={"size": 10, "color": BRAND["neutral"]},
+    )
+
+
 def _meta(r: R) -> tuple[float, float, float]:
-    """KRI: mora > 90 días al mes 12 hoy, en el escenario sin el segmento de riesgo, y % excluido."""
+    """KRI: mora > 90 días al mes 12 hoy, sin el segmento de riesgo, y % de créditos excluidos."""
     e = _q(r, "Q14_escenario_meta").set_index(["escenario", "mob"])
     actual = e.loc[("Cartera actual", 12), "mora90_acumulada"]
-    target = e.loc[("Sin el segmento de la regla B", 12), "mora90_acumulada"]
-    excluded = (
-        1
-        - e.loc[("Sin el segmento de la regla B", 12), "creditos"]
-        / e.loc[("Cartera actual", 12), "creditos"]
-    )
+    target = e.loc[(WITHOUT, 12), "mora90_acumulada"]
+    excluded = 1 - e.loc[(WITHOUT, 12), "creditos"] / e.loc[("Cartera actual", 12), "creditos"]
     return actual, target, excluded
 
 
@@ -104,7 +137,7 @@ def _meta(r: R) -> tuple[float, float, float]:
 def _opening(r: R) -> list[deck.Slide]:
     access = _q(r, "Q00_verificacion_acceso").iloc[0]
     title = deck.TitleSlide(
-        "Cómo está nuestra cartera, dónde perdemos recaudo y qué vamos a hacer",
+        "Cartera y recaudo: diagnóstico y plan de acción",
         f"Cartera de libranza a pensionados · {fmt.integer(access['creditos'])} créditos desembolsados entre "
         f"{_month(access['primer_desembolso'])} y {_month(access['ultimo_desembolso'])} · corte 31 de julio de 2026",
     )
@@ -119,7 +152,10 @@ def _opening(r: R) -> list[deck.Slide]:
                 "Dónde está el problema de recaudo",
                 "Qué lo causa, dónde se concentra, a qué perfil de deudor afecta y cuándo aparece.",
             ),
-            ("Qué haría", "Una meta medible, cuatro propuestas y la hoja de ruta para cumplirla."),
+            (
+                "Qué haría",
+                "Cuatro propuestas con su meta, la hoja de ruta y lo que necesitamos aprobar.",
+            ),
         ],
     )
     return [title, agenda]
@@ -134,12 +170,18 @@ def _state(r: R) -> list[deck.Slide]:
         fecha_cierre=lambda d: pd.to_datetime(d["fecha_cierre"]).dt.strftime("%Y-%m")
     )
     last = serie.iloc[-1]
+    growth_pct = fmt.pct(last["crecimiento_12_meses"], 0)
     orig = _q(r, "Q02_originacion_mensual")
     orig = orig[orig["cosecha"] >= "2025-01"].assign(monto=lambda d: d["monto_desembolsado"] / 1e9)
     orig["producto"] = orig["producto"].map({"LPN": "Libranza nueva", "CCN": "Compra de cartera"})
     by_month = orig.groupby("cosecha")["monto"].sum()
     f_orig = charts.stacked_bars(
-        orig, "cosecha", "producto", "monto", "Desembolsos por mes (miles de millones de pesos)"
+        orig,
+        "cosecha",
+        "producto",
+        "monto",
+        "Monto desembolsado cada mes (miles de millones de pesos)",
+        y_title="Miles de millones de $",
     )
     f_orig.update_xaxes(nticks=7, tickangle=0)
     saldo = serie.assign(serie="Saldo de capital", saldo=lambda d: d["saldo_capital"] / 1e9)
@@ -148,29 +190,32 @@ def _state(r: R) -> list[deck.Slide]:
         "fecha_cierre",
         "saldo",
         "serie",
-        "Saldo de capital al cierre de cada mes (miles de millones)",
+        "Saldo de capital al cierre de cada mes (miles de millones de pesos)",
         y_format=",.0f",
         highlight={"Saldo de capital"},
     )
     f_saldo.update_xaxes(type="category", nticks=7)
     f_saldo.update_layout(showlegend=False)
     growth = deck.ChartsSlide(
-        f"La cartera creció {fmt.pct(last['crecimiento_12_meses'], 0)} en 12 meses y hoy suma "
-        f"{fmt.cop(foto['saldo_capital'])}",
+        f"La cartera creció {growth_pct} en 12 meses y hoy suma {fmt.cop(foto['saldo_capital'])}",
         [_fig(f_orig, "e_desembolsos"), _fig(f_saldo, "e_saldo")],
         source="Q00, Q01, Q02, Q03",
         chapter=CH1,
         insights=[
-            f"Saldo: {fmt.cop(last['saldo_hace_12_meses'])} hace un año → {fmt.cop(last['saldo_capital'])} hoy",
-            f"Desembolsado: {fmt.cop(foto['monto_desembolsado'])} en {fmt.integer(foto['creditos_desembolsados'])} créditos",
-            f"Mes récord: {fmt.month(by_month.idxmax())}, {fmt.cop(by_month.max() * 1e9)}",
+            f"El saldo pasó de {fmt.cop(last['saldo_hace_12_meses'])} a {fmt.cop(last['saldo_capital'])} en un año: "
+            f"+{growth_pct} (gráfico derecho)",
+            f"Cada barra es lo desembolsado en el mes; el récord fue {fmt.month(by_month.idxmax())} con "
+            f"{fmt.cop(by_month.max() * 1e9)}",
+            f"En total hemos prestado {fmt.cop(foto['monto_desembolsado'])} en "
+            f"{fmt.integer(foto['creditos_desembolsados'])} créditos",
         ],
         notes=[
-            f"La cartera vigente se multiplicó por {last['saldo_capital'] / last['saldo_hace_12_meses']:.1f} en un año.".replace(
-                ".", ","
-            ),
-            "El salto de enero de 2026 marca el ritmo actual; desde entonces los desembolsos bajan mes a mes.",
-            "La compra de cartera es el producto minoritario y pierde peso en 2026.",
+            f"{growth_pct} = saldo de julio de 2026 ({fmt.cop(last['saldo_capital'])}) ÷ saldo de julio de 2025 "
+            f"({fmt.cop(last['saldo_hace_12_meses'])}) − 1: la cartera se multiplicó por "
+            f"{_decimal(last['saldo_capital'] / last['saldo_hace_12_meses'])} en un año.",
+            "Las barras (gráfico izquierdo) muestran cuánto se desembolsó cada mes, en miles de millones de pesos; "
+            "el color separa libranza nueva y compra de cartera.",
+            "Desde el récord de enero de 2026 los desembolsos bajan mes a mes; la compra de cartera pierde peso.",
         ],
     )
     par = serie.melt(
@@ -220,44 +265,59 @@ def _state(r: R) -> list[deck.Slide]:
             "se concentra.",
         ],
     )
-    v = _q(r, "Q05_cosechas_mora30")
+    v = _q(r, "Q05_cosechas_mora30").assign(cosecha=lambda d: d["cosecha_trimestre"].map(_quarter))
     mix = _q(r, "Q06_mezcla_cosechas").dropna(subset=["tasa_mora30_mob6"])
+    mix = mix.assign(cosecha=mix["cosecha_trimestre"].map(_quarter))
     m = mix.set_index("cosecha_trimestre")
     worst, best = m["tasa_mora30_mob6"].idxmax(), m["tasa_mora30_mob6"].idxmin()
     f_v = charts.lines(
         v,
         "mob",
         "tasa_mora30",
-        "cosecha_trimestre",
-        "% con más de 30 días de atraso, por cosecha (T1 = ene–mar)",
+        "cosecha",
+        "% de créditos con más de 30 días de atraso, por trimestre de desembolso",
         label_format=".1%",
-        highlight={worst},
+        highlight={_quarter(worst)},
+        order=[_quarter(q) for q in sorted(v["cosecha_trimestre"].unique())],
     )
     f_v.update_xaxes(title_text="Meses desde el desembolso")
+    f_v.update_layout(
+        legend={
+            "orientation": "v",
+            "x": 1.02,
+            "xanchor": "left",
+            "y": 1,
+            "yanchor": "top",
+            "font": {"size": 9},
+        },
+        margin={"r": 95},
+    )
     bars = mix.assign(serie="Mora > 30 días al mes 6")
     f_m6 = charts.stacked_bars(
         bars,
-        "cosecha_trimestre",
+        "cosecha",
         "serie",
         "tasa_mora30_mob6",
-        "% en mora > 30 días al sexto mes, por cosecha",
+        "% en mora > 30 días a los 6 meses, por trimestre de desembolso",
         total_format=".1%",
     )
     f_m6.update_yaxes(tickformat=".0%")
     f_m6.update_layout(showlegend=False)
     vintages = deck.ChartsSlide(
-        f"Crecer no empeoró la calidad: la cosecha más grande ({best}) es la de menor mora",
+        f"Crecer no empeoró la calidad: los créditos de {_quarter(best)}, los más numerosos, son los de menor mora",
         [_fig(f_v, "e_cosechas"), _fig(f_m6, "e_mora_mes6")],
         source="Q05, Q06",
         chapter=CH1,
         insights=[
-            f"Mejor: {best} · {fmt.pct(m.loc[best, 'tasa_mora30_mob6'])} en mora al mes 6",
-            f"Peor: {worst} · {fmt.pct(m.loc[worst, 'tasa_mora30_mob6'])}",
-            "La diferencia la explica a quién le prestamos (sección 2)",
+            f"A los 6 meses, solo el {fmt.pct(m.loc[best, 'tasa_mora30_mob6'])} de los créditos de {_quarter(best)} "
+            "estaba en mora",
+            f"Los de {_quarter(worst)} son los que peor se comportan: {fmt.pct(m.loc[worst, 'tasa_mora30_mob6'])}",
+            "Lo que cambia entre trimestres es a quién le prestamos, no cuánto",
         ],
         notes=[
             "Se comparan cosechas a la misma edad (meses desde el desembolso) para que sea justo.",
-            f"{best} tuvo {fmt.integer(m.loc[best, 'creditos'])} créditos, la más grande, y aun así es la de menor mora.",
+            f"{_quarter(best)} tuvo {fmt.integer(m.loc[best, 'creditos'])} créditos, la cosecha más grande, y aun así "
+            "es la de menor mora.",
             "Puente a la sección 2: la peor cosecha tenía una mezcla muy distinta de pagadurías.",
         ],
     )
@@ -313,23 +373,35 @@ def _problem(r: R) -> list[deck.Slide]:
     f_heat = charts.heatmap(
         matrix, "% de créditos de cada estado, por días de atraso", risk=True, text_format=".0%"
     )
+    share90 = (
+        q08.assign(en_90=q08["creditos"].where(q08["bucket_mora"] == "05. 90+", 0))
+        .groupby("estado_recaudo")[["en_90", "creditos"]]
+        .sum()
+    )
+    share90 = share90["en_90"] / share90["creditos"]
+    judicial_states = ["embargo", "insolvente", "descuento_voluntario"]
     vida = _q(r, "Q09_vida_mesada_por_edad").set_index("tramo_edad")["tasa_fallecido"]
+    pesos = round(jud["pct_saldo_mora_90"] * 100)
     cause = deck.ChartsSlide(
         "9 de cada 10 pesos con más de 90 días de mora son casos judiciales, no fallas de operación",
         [_fig(f_comp, "p_causa"), _fig(f_heat, "p_estado_mora")],
         source="Q07, Q08, Q09",
         chapter=CH2,
         insights=[
-            f"Casos judiciales: {fmt.pct(jud['pct_saldo'])} de la cartera, {fmt.pct(jud['pct_saldo_mora_90'], 0)} de la mora",
-            f"Fallas operativas de Kala: solo {fmt.pct(causa.loc['Operativo Kala', 'pct_saldo'])} del saldo",
-            "Embargos y alimentos se descuentan antes que la libranza",
+            f"De cada $100 con más de 90 días de mora, ${pesos} son de créditos con embargo, insolvencia o "
+            "alimentos (barra del centro)",
+            f"Esos casos son solo el {fmt.pct(jud['pct_saldo'])} de la cartera (barra izquierda)",
+            f"Entre el {fmt.pct(share90[judicial_states].min(), 0)} y el {fmt.pct(share90[judicial_states].max(), 0)} "
+            f"de esos créditos ya pasa de 90 días; con el descuento al día, el {fmt.pct(share90['incorporado'], 0)} (tabla)",
         ],
         notes=[
-            "Casos judiciales = embargo, insolvencia o descuento judicial por alimentos. La ley les da prelación "
-            "sobre la libranza: la pagaduría deja de girar la cuota y el crédito termina en mora.",
+            "Casos judiciales = embargo, insolvencia o descuento judicial por alimentos. Según el diccionario de "
+            "datos del caso, estos descuentos tienen prelación legal sobre la libranza: la pagaduría deja de girar "
+            "la cuota a Kala y el crédito cae en mora.",
             f"Recaudo esperado que no llegó: {fmt.cop(causa['recaudo_faltante'].sum())}; el "
-            f"{fmt.pct(jud['pct_recaudo_faltante'], 0)} es de casos judiciales.",
-            f"El fallecimiento pesa poco: {fmt.pct(vida.iloc[-1])} de los créditos de mayores de 80 años; la mayoría "
+            f"{fmt.pct(jud['pct_recaudo_faltante'], 0)} es de casos judiciales (barra derecha).",
+            f"Las fallas operativas de Kala son el {fmt.pct(causa.loc['Operativo Kala', 'pct_saldo'])} del saldo. "
+            f"El fallecimiento pesa poco: {fmt.pct(vida.iloc[-1])} de los créditos de mayores de 80 años, y la mayoría "
             "queda con saldo cero (supuesto: seguro de vida).",
         ],
     )
@@ -388,11 +460,13 @@ def _problem(r: R) -> list[deck.Slide]:
             f"{fmt.pct(t.loc['Colpensiones'].iloc[1:].sum())} en Colpensiones",
         ],
         notes=[
+            f"{fmt.pct(cc_saldo, 0)} = saldo de Cremil ({fmt.pct(p.loc['Cremil', 'pct_saldo'], 0)}) + Casur "
+            f"({fmt.pct(p.loc['Casur', 'pct_saldo'], 0)}) sobre el saldo total (barras grises).",
+            f"{fmt.pct(cc_mora, 0)} = su saldo con más de 90 días sobre todo el saldo con más de 90 días: Cremil "
+            f"{fmt.pct(p.loc['Cremil', 'saldo_mora_90'] / foto['saldo_mora_90'], 0)} + Casur "
+            f"{fmt.pct(p.loc['Casur', 'saldo_mora_90'] / foto['saldo_mora_90'], 0)} (barras rojas).",
             "Cremil paga a militares retirados y Casur a policías retirados: pensionados más jóvenes, con mesadas "
             "más altas y más obligaciones familiares y financieras.",
-            f"En Cremil pesan la insolvencia ({fmt.pct(t.loc['Cremil', 'tasa_insolvencia'])}) y los alimentos "
-            f"({fmt.pct(t.loc['Cremil', 'tasa_descuento_judicial'])}); en Casur, el embargo "
-            f"({fmt.pct(t.loc['Casur', 'tasa_embargo'])}).",
         ],
     )
     perfil = _q(r, "Q12_perfil_por_segmento")
@@ -405,8 +479,7 @@ def _problem(r: R) -> list[deck.Slide]:
         return sub.reset_index(names="tramo")
 
     series = {CC: (CC, BRAND["negative"]), REST: (REST, BRAND["navy"])}
-    edad = by_segment("Edad al desembolso")
-    mora = by_segment("Deuda en mora en buró")
+    edad, mora = by_segment("Edad al desembolso"), by_segment("Deuda en mora en buró")
     f_edad = charts.grouped_bars(
         edad, "tramo", series, "% con caso judicial, por edad al desembolso", ".1%"
     )
@@ -426,14 +499,14 @@ def _problem(r: R) -> list[deck.Slide]:
             f"Menores de 56: {fmt.pct(e.loc['Menos de 56', CC])} en Cremil y Casur vs {fmt.pct(e.loc['Menos de 56', REST])}",
             f"Más de $15 M en mora en otras entidades: {fmt.pct(mo.loc['$15 M o más', CC])} vs "
             f"{fmt.pct(mo.loc['$15 M o más', REST])}",
-            f"La peor cosecha ({worst}) tenía {fmt.pct(mix.loc[worst, 'pct_cremil_casur'], 0)} de Cremil y Casur",
+            f"Los créditos de {_quarter(worst)}, los de más mora, eran "
+            f"{fmt.pct(mix.loc[worst, 'pct_cremil_casur'], 0)} de Cremil y Casur",
         ],
         notes=[
             "Responde si el problema es la pagaduría o el perfil: son las dos cosas. En cada tramo, Cremil y Casur "
             "tienen más casos judiciales, y en ambos grupos la mora previa en otras entidades eleva el riesgo.",
             "La combinación más riesgosa (Cremil o Casur + deudas en mora en otras entidades) es la base de la "
             "Propuesta 1.",
-            "Cierra el puente de la sección 1: la peor cosecha es la que tenía más créditos de este perfil.",
         ],
     )
     h = _q(r, "Q13_hazard_por_segmento")
@@ -444,9 +517,10 @@ def _problem(r: R) -> list[deck.Slide]:
         "segmento",
         "% acumulado de créditos que superan 90 días de atraso, por mes de vida",
         y_format=".0%",
-        label_format=".1%",
         highlight={CC},
+        end_labels=False,
     )
+    _mark_month(f_haz, h, "mora90_acumulada")
     f_haz.update_xaxes(title_text="Meses desde el desembolso", dtick=3)
     f_haz.update_layout(margin={"l": 60, "r": 60, "t": 80, "b": 50})
     hz = h.set_index(["segmento", "mob"])
@@ -464,7 +538,8 @@ def _problem(r: R) -> list[deck.Slide]:
         notes=[
             "La curva cuenta cuántos créditos de cada 100 han superado 90 días de atraso a cada edad. Los créditos "
             "que todavía no cumplen 12 meses no se cuentan como buenos (método de supervivencia).",
-            "Después del tercer mes el descuento ya se perdió: la gestión que más rinde es antes del desembolso.",
+            f"El {fmt.pct(hz.loc[('Total cartera', 12), 'mora90_acumulada'])} de toda la cartera al mes 12 es la línea "
+            "base del indicador que usaremos en la Propuesta 1.",
         ],
     )
     diagnosis = deck.KpiSlide(
@@ -502,38 +577,9 @@ def _problem(r: R) -> list[deck.Slide]:
 # --------------------------------------------------------------------------- 3. plan
 
 
-def _plan(r: R) -> list[deck.Slide]:
+def _plan(r: R, first_slide: int) -> list[deck.Slide]:
+    """Propuestas, hoja de ruta y decisión. `first_slide` = número del slide de la Propuesta 1."""
     actual, target, excluded = _meta(r)
-    e = _q(r, "Q14_escenario_meta")
-    f_meta = charts.lines(
-        e,
-        "mob",
-        "mora90_acumulada",
-        "escenario",
-        "% acumulado de créditos que superan 90 días de atraso, por mes de vida",
-        y_format=".0%",
-        label_format=".1%",
-        highlight={"Cartera actual"},
-    )
-    f_meta.update_xaxes(title_text="Meses desde el desembolso", dtick=3)
-    f_meta.update_layout(margin={"l": 60, "r": 60, "t": 80, "b": 50})
-    goal = deck.ChartsSlide(
-        f"Meta: bajar la mora de más de 90 días al mes 12 de {fmt.pct(actual)} a {fmt.pct(target)} en las nuevas cosechas",
-        [_fig(f_meta, "m_meta", "wide")],
-        source="Q14",
-        chapter=CH3,
-        insights=[
-            "Indicador de riesgo: % de créditos con más de 90 días de mora al mes 12, por cosecha",
-            f"Sin el segmento de mayor riesgo: {fmt.pct(actual)} → {fmt.pct(target)} ({fmt.pct(target / actual - 1, 0)})",
-            f"Indicador de control: volumen desembolsado (el segmento es el {fmt.pct(excluded, 0)} de los créditos)",
-        ],
-        notes=[
-            "La meta sale de simular la cartera sin el segmento de la Propuesta 1 (Cremil o Casur con más de $2 M "
-            "en mora en otras entidades). Es una simulación hacia atrás, no un pronóstico: se confirma con el piloto.",
-            "Se mide cada mes por cosecha, para que el Comité vea la tendencia sin esperar un año.",
-            "El volumen es el contrapeso: la meta no se cumple a costa de dejar de prestar sin control.",
-        ],
-    )
     rules = _q(r, "Q15_reglas_originacion")
     b = rules.set_index("regla").iloc[1]
     d = rules.set_index("regla").iloc[3]
@@ -544,28 +590,33 @@ def _plan(r: R) -> list[deck.Slide]:
             "pct_monto": ("Monto que se deja de originar", BRAND["neutral"]),
             "pct_saldo_mora90_evitado": ("Mora > 90 días evitada", BRAND["primary"]),
         },
-        "Costo (monto) vs beneficio (mora evitada) de cada regla",
+        "Costo vs beneficio de cada regla",
     )
-    f_rate = charts.grouped_bars(
-        rules,
-        "regla",
-        {
-            "tasa_judicial_segmento": ("Dentro de la regla", BRAND["negative"]),
-            "tasa_judicial_resto": ("Fuera de la regla", BRAND["navy"]),
-        },
-        "% con caso judicial dentro y fuera de cada regla",
-        value_format=".1%",
+    e = _q(r, "Q14_escenario_meta")
+    f_meta = charts.lines(
+        e,
+        "mob",
+        "mora90_acumulada",
+        "escenario",
+        "Si ese segmento no se hubiera aprobado: % con más de 90 días de mora",
+        y_format=".0%",
+        highlight={"Cartera actual"},
+        end_labels=False,
     )
+    _mark_month(f_meta, e, "mora90_acumulada")
+    f_meta.update_xaxes(title_text="Meses desde el desembolso", dtick=3)
     p1 = deck.ProposalSlide(
-        "Propuesta 1 · Alerta de originación: Cremil y Casur con más de $2 M en mora en otras entidades pasan a comité",
-        [_fig(f_rules, "m_p1_reglas", "stack"), _fig(f_rate, "m_p1_tasas", "stack")],
+        "Propuesta 1 · Alerta de originación: clientes de Cremil y Casur con más de $2 M en mora en otras "
+        "entidades pasan a comité",
+        [_fig(f_rules, "m_p1_reglas", "stack"), _fig(f_meta, "m_p1_meta", "stack")],
         pros=[
-            f"Ahí está el riesgo: {fmt.pct(b['tasa_judicial_segmento'])} de casos judiciales vs "
+            f"Ahí está el riesgo: {fmt.pct(b['tasa_judicial_segmento'])} tiene caso judicial vs "
             f"{fmt.pct(b['tasa_judicial_resto'])} en el resto",
-            f"Evita el {fmt.pct(b['pct_saldo_mora90_evitado'], 0)} de la mora con {fmt.pct(b['pct_monto'], 0)} menos monto",
-            f"Rinde más que subir el corte del score ({fmt.pct(d['pct_monto'], 0)} del monto para evitar "
+            f"Evita el {fmt.pct(b['pct_saldo_mora90_evitado'], 0)} de la mora con {fmt.pct(b['pct_monto'], 0)} menos "
+            "monto (regla B, gráfico de arriba)",
+            f"Rinde más que subir el corte del score (regla D: {fmt.pct(d['pct_monto'], 0)} del monto para evitar "
             f"{fmt.pct(d['pct_saldo_mora90_evitado'], 0)})",
-            "Es una regla simple: se implementa en semanas",
+            f"Sin ese segmento, la mora al mes 12 habría sido {fmt.pct(target)} y no {fmt.pct(actual)} (gráfico de abajo)",
         ],
         cons=[
             "Perder clientes → ofrecer plazo más corto o monto menor en vez de rechazar",
@@ -574,24 +625,25 @@ def _plan(r: R) -> list[deck.Slide]:
         ],
         impact=deck.Kpi(
             f"{fmt.pct(actual)} → {fmt.pct(target)}",
-            "mora > 90 días al mes 12: es la palanca de la meta",
+            "Meta: mora > 90 días al mes 12 de las nuevas cosechas",
         ),
         source="Q14, Q15",
         chapter=CH3,
         notes=[
-            "Medido sobre los créditos con al menos 6 meses: la regla habría evitado "
-            f"{fmt.cop(b['saldo_mora90_evitado'])} de mora a cambio de {fmt.cop(b['monto_no_originado'])} sin originar.",
-            "En el laboratorio, cada año adicional de plazo sube el riesgo; acortar el plazo es una alternativa real "
-            "al rechazo.",
+            f"El segmento son {fmt.pct(excluded, 0)} de los créditos. Se probaron cuatro reglas (gráfico de arriba); "
+            "la B es la que más mora evita por cada peso que se deja de prestar.",
+            f"La meta sale de la consulta Q14: es la misma curva de la sección 2, recalculada sin ese segmento. Al "
+            f"mes 12 pasa de {fmt.pct(actual)} a {fmt.pct(target)}. Es una simulación hacia atrás que se confirma "
+            "con el piloto.",
             "Para fijar precio por riesgo hace falta la tasa de cada crédito y el costo de fondeo, que no vienen en "
             "este dataset: es el primer dato a pedir a Finanzas.",
         ],
     )
     q08 = _q(r, "Q08_causa_por_bucket")
-    judicial_states = ["embargo", "insolvente", "descuento_voluntario", "incorporado"]
+    states = ["embargo", "insolvente", "descuento_voluntario", "incorporado"]
     share = (
-        q08[q08["estado_recaudo"].isin(judicial_states)]
-        .assign(en_90=lambda d: d["creditos"].where(d["bucket_mora"] == "05. 90+", 0))
+        q08[q08["estado_recaudo"].isin(states)]
+        .assign(en_90=lambda x: x["creditos"].where(x["bucket_mora"] == "05. 90+", 0))
         .groupby("estado_recaudo")[["en_90", "creditos"]]
         .sum()
     )
@@ -601,7 +653,7 @@ def _plan(r: R) -> list[deck.Slide]:
         share,
         "estado",
         "pct",
-        "% de créditos que termina con más de 90 días de atraso, por estado",
+        "De cada 100 créditos en cada estado, cuántos pasan de 90 días de mora",
         highlight={STATES["embargo"], STATES["insolvente"], STATES["descuento_voluntario"]},
         value_format=".0%",
     )
@@ -611,9 +663,9 @@ def _plan(r: R) -> list[deck.Slide]:
         "Propuesta 2 · Consultar procesos judiciales (embargos y alimentos) antes de desembolsar",
         [_fig(f_j, "m_p2_judicial", "tall")],
         pros=[
-            f"Ataca la causa del {fmt.pct(causa.loc[JUDICIAL, 'pct_saldo_mora_90'], 0)} de la mora",
-            f"Un crédito con embargo o alimentos termina en mora en {fmt.pct(s[['embargo', 'insolvente']].min(), 0)}–"
-            f"{fmt.pct(s['descuento_voluntario'], 0)} de los casos",
+            f"Ataca la causa del {fmt.pct(causa.loc[JUDICIAL, 'pct_saldo_mora_90'], 0)} de la mora (slide de causas)",
+            f"Un crédito con embargo, insolvencia o alimentos termina en mora en el "
+            f"{fmt.pct(s[['embargo', 'insolvente']].min(), 0)}–{fmt.pct(s['descuento_voluntario'], 0)} de los casos (gráfico)",
             "Después de desembolsar casi no se recupera: prevenir rinde más que cobrar",
         ],
         cons=[
@@ -623,37 +675,39 @@ def _plan(r: R) -> list[deck.Slide]:
         ],
         impact=deck.Kpi(
             fmt.cop(causa.loc[JUDICIAL, "saldo_mora_90"]),
-            "de mora > 90 días está hoy en casos judiciales",
+            "de saldo con más de 90 días de mora está hoy en créditos con caso judicial",
         ),
         source="Q07, Q08",
         chapter=CH3,
         notes=[
+            f"{fmt.cop(causa.loc[JUDICIAL, 'saldo_mora_90'])} sale de la consulta Q07: es el saldo con más de 90 días de "
+            "los créditos con embargo, insolvencia o alimentos (la barra roja del slide de causas).",
             "La consulta de procesos judiciales es información pública (Rama Judicial). La señal que se usa es el "
             "proceso activo contra el solicitante, nunca características personales como el género.",
-            f"Hoy solo el {fmt.pct(s['incorporado'])} de los créditos al día con el descuento llega a 90 días: el problema "
-            "no es la operación del descuento, es lo que pasa en la vida judicial del cliente.",
+            f"Con el descuento al día, solo el {fmt.pct(s['incorporado'])} llega a 90 días: el problema no es la "
+            "operación del descuento, es lo que pasa en la vida judicial del cliente.",
         ],
     )
-    g = _q(r, "Q16_gini_por_variable").assign(variable=lambda d: d["variable"].map(VARIABLES))
-    gj = g[g["evento"] == "judicial"]
+    g = _q(r, "Q16_gini_por_variable").assign(variable=lambda x: x["variable"].map(VARIABLES))
     f_g = charts.bar(
-        gj,
+        g[g["evento"] == "judicial"],
         "variable",
         "gini",
-        "Gini de cada dato frente a casos judiciales",
+        "Gini: qué tan bien separa cada dato a quienes terminan en caso judicial",
         highlight={VARIABLES["score_buro"]},
         value_format=".0%",
     )
     gi = _q(r, "Q16_gini_por_variable").query("evento == 'judicial'").set_index("variable")
+    best_var = gi["gini"].idxmax()
     p3 = deck.ProposalSlide(
         "Propuesta 3 · Un modelo de riesgo propio para decidir mejor a quién prestar",
         [_fig(f_g, "m_p3_gini", "tall")],
         pros=[
-            "Gini: qué tan bien un dato separa a los buenos de los malos pagadores (0% azar, 100% perfecto)",
-            f"El score de buró separa poco: {fmt.pct(gi.loc['score_buro', 'gini'], 0)}",
-            f"Datos que ya tenemos separan mejor: edad {fmt.pct(gi.loc['edad', 'gini'], 0)}, deuda en otras entidades "
+            "El Gini mide de 0% (azar) a 100% (perfecto) qué tan bien un dato separa a los buenos de los malos pagadores",
+            f"El score de buró que usamos hoy llega a {fmt.pct(gi.loc['score_buro', 'gini'], 0)} (barra roja)",
+            f"Datos que ya tenemos llegan más lejos: edad {fmt.pct(gi.loc['edad', 'gini'], 0)}, deuda en otras entidades "
             f"{fmt.pct(gi.loc['deuda_total_buro', 'gini'], 0)}",
-            "Combinados: aprobar más clientes con la misma mora",
+            "Un modelo que los combine debe superar al mejor de ellos por separado",
         ],
         cons=[
             "Datos que hay que sumar → solicitudes rechazadas, tasa, consulta judicial y pagos mes a mes",
@@ -661,52 +715,54 @@ def _plan(r: R) -> list[deck.Slide]:
             "Control → revisión trimestral; nunca usar datos sensibles como el género",
         ],
         impact=deck.Kpi(
-            f"≥ 40% vs {fmt.pct(gi.loc['score_buro', 'gini'], 0)}",
-            "Gini objetivo del modelo propio frente al score de buró",
+            f"{fmt.pct(gi.loc['score_buro', 'gini'], 0)} → más de {fmt.pct(gi.loc[best_var, 'gini'], 0)}",
+            "Meta de Gini: de lo que logra el buró a más que el mejor dato solo",
         ),
         source="Q16",
         chapter=CH3,
         notes=[
             f"El Gini se calculó sobre {fmt.integer(gi.loc['edad', 'malos'] + gi.loc['edad', 'buenos'])} créditos con "
-            "al menos 6 meses de vida, comparando a los que terminaron en caso judicial con los que no.",
-            "En el laboratorio, un modelo simple con estos datos llega a un Gini de 52% en cosechas que no vio "
-            "(el buró, 21%), sin usar el género. Random forest no mejora de forma material: un modelo explicable basta.",
+            "al menos 6 meses de vida, comparando a los que terminaron en caso judicial con los que no (consulta Q16).",
+            f"La meta tiene lógica simple: el modelo debe ordenar mejor que el mejor dato individual "
+            f"({fmt.pct(gi.loc[best_var, 'gini'], 0)}); si no, no vale la pena.",
+            "En el laboratorio, un modelo simple con estos datos llega a un Gini de 52% en cosechas que no vio, "
+            "sin usar el género. Random forest no mejora de forma material: un modelo explicable basta.",
         ],
     )
     q17 = _q(r, "Q17_calidad_datos")
     issues = q17[q17["valor"] > 0].assign(
-        chequeo=lambda d: d["chequeo"].str.replace(r"\s*\(.*\)", "", regex=True)
+        chequeo=lambda x: x["chequeo"].str.replace(r"\s*\(.*\)", "", regex=True)
     )
     f_q = charts.bar(issues, "chequeo", "valor", "Inconsistencias en los datos (nº de registros)")
     qi = q17.set_index("orden")["valor"]
     p4 = deck.ProposalSlide(
-        "Propuesta 4 · Un tablero mensual de cartera y riesgo, con una sola definición de cada cifra",
+        "Propuesta 4 · Tablero de control de cartera y riesgo",
         [_fig(f_q, "m_p4_calidad", "tall")],
         pros=[
-            "Hoy el estado del descuento y los días de mora vienen de fuentes distintas",
-            f"Hay datos que no cuadran: {fmt.integer(qi.loc[9])} créditos con deuda en buró mayor a 2 veces la mesada",
-            "Con el tablero, el Comité sigue la meta y las propuestas 1 a 3 cada mes",
-            "Misma cifra para Comité, riesgo, finanzas e inversionistas",
+            "Una sola vista de saldo, mora, causas, cosechas y perfil de riesgo, con alertas",
+            f"Valida que las fuentes cuadren: hoy {fmt.integer(qi.loc[9])} créditos tienen una deuda en buró que no "
+            "cuadra con la mesada (gráfico)",
+            "Mide cada mes la meta y el avance de las propuestas 1 a 3",
         ],
         cons=[
-            "Sin dueño no funciona → un responsable de datos de riesgo",
-            "Costo → una persona por 3 meses, reutilizando las consultas de este trabajo",
-            "Adopción → el Comité solo decide con cifras del tablero",
+            "Fuentes que no cuadran → validaciones automáticas cada mes (saldos, estados y días de mora)",
+            "Roles claros → el área de datos lo opera; Riesgo define y aprueba las métricas",
+            "Adopción → el Comité decide con las cifras del tablero",
         ],
-        impact=deck.Kpi("1 fuente", "para todas las cifras de cartera y riesgo del Comité"),
+        impact=deck.Kpi("Mensual", "control de cartera, riesgo y calidad de las fuentes"),
         source="Q17",
         chapter=CH3,
         notes=[
-            "Qué es: un diccionario único de métricas (saldo, mora, causas, cosechas, meta) y un tablero mensual "
-            "construido sobre estas mismas consultas.",
-            f"También corrige errores: {fmt.integer(qi.loc[5])} obligaciones de la propia Kala aparecían como deuda "
-            "del cliente en el buró.",
-            "Es lo que hace medibles las otras tres propuestas.",
+            "Qué es: un tablero con las métricas de este trabajo (las mismas consultas) más controles de calidad "
+            "que alertan cuando las fuentes no cuadran entre sí.",
+            f"Ejemplo de lo que detecta: {fmt.integer(qi.loc[5])} obligaciones de la propia Kala aparecían como "
+            "deuda del cliente en el buró.",
         ],
     )
     rate = rules["tasa_judicial_cohorte"].iloc[0]
+    s1, s3, s4 = first_slide, first_slide + 2, first_slide + 3
     roadmap = deck.TableSlide(
-        "Hoja de ruta: una meta, cuatro frentes y cómo los mediremos",
+        "Hoja de ruta: qué mide cada propuesta y de dónde sale cada meta",
         pd.DataFrame(
             [
                 (
@@ -714,37 +770,43 @@ def _plan(r: R) -> list[deck.Slide]:
                     "Mora > 90 días al mes 12, por cosecha",
                     fmt.pct(actual),
                     fmt.pct(target),
-                    "Piloto en 30 días · decisión a 90",
+                    f"Slide {s1} · Q14",
+                    "Piloto en 30 días",
                 ),
                 (
                     "2. Consulta judicial previa",
-                    "% de créditos con caso judicial, por cosecha",
+                    "% de créditos con caso judicial",
                     fmt.pct(rate),
                     fmt.pct(b["tasa_judicial_resto"]),
+                    f"Slide {s1} · Q15",
                     "60 días",
                 ),
                 (
                     "3. Modelo de riesgo propio",
                     "Gini del modelo",
                     fmt.pct(gi.loc["score_buro", "gini"], 0),
-                    "≥ 40%",
+                    f"> {fmt.pct(gi.loc[best_var, 'gini'], 0)}",
+                    f"Slide {s3} · Q16",
                     "90 días",
                 ),
                 (
-                    "4. Tablero de cartera y riesgo",
-                    "Cifras del Comité desde la fuente oficial",
-                    "—",
-                    "100%",
-                    "30 días definiciones · 90 tablero",
+                    "4. Tablero de control",
+                    "Inconsistencias de datos sin resolver",
+                    fmt.integer(qi.loc[9]),
+                    "0",
+                    f"Slide {s4} · Q17",
+                    "90 días",
                 ),
             ],
-            columns=["Frente", "Indicador", "Hoy", "Meta", "Plazo"],
+            columns=["Propuesta", "Indicador", "Hoy", "Meta", "De dónde sale", "Cuándo"],
         ),
-        source="Q14, Q15, Q16",
+        source="Q14, Q15, Q16, Q17",
         chapter=CH3,
         style="large",
         notes=[
-            "La meta de casos judiciales es la tasa que hoy tiene la cartera fuera del segmento de riesgo.",
+            f"Meta 2: hoy el {fmt.pct(rate)} de los créditos con 6+ meses tiene caso judicial; la meta es llevarlo al "
+            f"{fmt.pct(b['tasa_judicial_resto'])} que tiene la cartera fuera del segmento de riesgo (consulta Q15, "
+            "'fuera de la regla').",
             "Orden: la alerta es la de menor esfuerzo y mayor impacto; el tablero permite medir las demás.",
         ],
     )
@@ -753,13 +815,13 @@ def _plan(r: R) -> list[deck.Slide]:
         [
             "Aprobar un piloto de 3 meses de la alerta de originación para Cremil y Casur.",
             "Autorizar la consulta de procesos judiciales para ese segmento.",
-            "Asignar un responsable de datos de riesgo y el equipo para el modelo propio y el tablero.",
+            "Asignar el equipo para el modelo de riesgo propio y el tablero de control.",
             f"Revisar en 90 días contra la meta: mora de más de 90 días al mes 12 de {fmt.pct(actual)} a {fmt.pct(target)}.",
         ],
         source="Q14",
         chapter=CH3,
     )
-    return [goal, p1, p2, p3, p4, roadmap, ask]
+    return [p1, p2, p3, p4, roadmap, ask]
 
 
 # --------------------------------------------------------------------------- anexos
@@ -831,7 +893,10 @@ def _annex(r: R) -> list[deck.Slide]:
                 "Recaudo que no llegó",
                 "Por crédito: lo que debía pagarse hasta el cierre menos lo pagado (si es positivo).",
             ),
-            ("Cosecha", "Créditos desembolsados en el mismo trimestre (T1 = enero a marzo)."),
+            (
+                "Cosecha",
+                "Créditos desembolsados en el mismo trimestre (por ejemplo, enero a marzo de 2026).",
+            ),
             ("Mes de vida", "Meses entre el desembolso y el cierre que se mide."),
             (
                 "Mora > 90 días al mes 12",
@@ -888,5 +953,6 @@ def _traceability(slides: list[deck.Slide]) -> deck.Slide:
 
 
 def build_slides(r: R) -> list[deck.Slide]:
-    slides = [*_opening(r), *_state(r), *_problem(r), *_plan(r), *_annex(r)]
+    head = [*_opening(r), *_state(r), *_problem(r)]
+    slides = [*head, *_plan(r, first_slide=len(head) + 1), *_annex(r)]
     return [*slides, _traceability(slides)]

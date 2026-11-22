@@ -439,8 +439,9 @@ ORDER BY segmento, mob;
 -- Responde: ¿cuánto bajaría la mora > 90 días si no se originara el segmento de mayor riesgo?
 -- Métrica por escenario y MOB t (1–18): mora90_acumulada = 1 − Π(1 − hazard) (Kaplan-Meier),
 --   con hazard = créditos que llegan por primera vez a mora >= 90 en t ÷ créditos en riesgo en t.
--- Escenarios: 'Cartera actual' (todos los créditos) y 'Sin el segmento de la regla B'
---   (excluye créditos de Cremil o Casur con deuda en mora en buró > $2 M, sin obligaciones de Kala).
+-- Escenarios: 'Cartera actual' (todos los créditos) y 'Sin Cremil/Casur con mora en otras entidades'
+--   (excluye créditos de Cremil o Casur con deuda en mora en buró > $2 M, sin obligaciones de Kala;
+--   es el segmento de la regla B de Q15).
 --   creditos = créditos del escenario. Es una simulación hacia atrás, no un pronóstico.
 -- Filtros: cierres MONTH_END + LATEST_MONTH_END sin duplicados; MOB >= 1.
 WITH creditos AS (
@@ -475,7 +476,7 @@ duracion AS (
 escenarios AS (
   SELECT 'Cartera actual' AS escenario, t_fin, evento FROM duracion
   UNION ALL
-  SELECT 'Sin el segmento de la regla B', t_fin, evento FROM duracion WHERE NOT segmento_regla_b
+  SELECT 'Sin Cremil/Casur con mora en otras entidades', t_fin, evento FROM duracion WHERE NOT segmento_regla_b
 ),
 tabla AS (
   SELECT
