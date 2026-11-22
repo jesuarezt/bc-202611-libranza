@@ -22,7 +22,7 @@ uv run python -m bc_libranza.bq Q00_verificacion_acceso --refresh   # verifica a
 | Paso | Comando | Resultado |
 |---|---|---|
 | 1. Extracto local | `uv run python -m bc_libranza.extract` | `data/raw/test_head_of_data.parquet` + manifiesto |
-| 2. Laboratorio | notebooks `01`–`06` (DuckDB local) | Hallazgos, reglas de limpieza, modelos |
+| 2. Laboratorio | notebooks `01`–`09` (DuckDB local); resumen en `docs/laboratorio.md` | Hallazgos, reglas de limpieza, modelos, validación, PCA/MCA |
 | 3. Consulta oficial | bloque `-- name: Qxx` en `sql/kala_queries.sql` | Cifra rastreable |
 | 4. Una consulta | `uv run python -m bc_libranza.bq Qxx --refresh` | Resultado desde BigQuery |
 | 5. Deck | `uv run python scripts/build_all.py --refresh` | `reports/deck/kala_diagnostico.pdf` + `notas_presentador.md` |
@@ -37,6 +37,7 @@ Calidad: `uv run ruff check .` · `uv run pytest`.
 | `extract`, `local_db` | Descarga a parquet; vistas DuckDB `loans`, `balances`, `bureau` |
 | `cleaning` | Reglas de calidad (auditar/marcar/excluir) en SQL BigQuery |
 | `metrics`, `survival` | Gini/KS/WoE-IV, Lorenz/HHI; hazard y Kaplan-Meier por MOB |
+| `features`, `multivariate` | Variables de originación y matriz del modelo; MCA con suplementarias |
 | `geo` | Ciudad → municipio/departamento (DIVIPOLA) y CTE para el .sql |
 | `charts`, `fmt` | Gráficos con identidad Kala; formatos numéricos colombianos |
 | `deck`, `report` | Deck HTML → PDF (Chrome); slides construidas desde los resultados |
