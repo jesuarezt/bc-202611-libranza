@@ -8,9 +8,9 @@ from bc_libranza import deck, fmt
 def test_colombian_formats():
     assert fmt.integer(1234567) == "1.234.567"
     assert fmt.pct(0.1234) == "12,3%"
-    assert fmt.cop(1_234_000_000) == "$ 1,2 mil M"
-    assert fmt.cop(2_500_000_000_000) == "$ 2,50 billones"
-    assert fmt.cop(45_600_000) == "$ 45,6 M"
+    assert fmt.cop(1_234_000_000) == "$1,2 mil M"
+    assert fmt.cop(2_500_000_000_000) == "$2,50 billones"
+    assert fmt.cop(45_600_000) == "$45,6 M"
 
 
 def test_render_html_escapes_and_shows_sources(tmp_path: Path):

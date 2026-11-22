@@ -381,8 +381,7 @@ ORDER BY variable, tramo, segmento;
 
 
 -- name: Q13_factores_riesgo
--- Responde: dentro de Cremil y Casur y dentro del resto, ¿qué dato visible al originar mueve más el
---   riesgo de caso judicial?
+-- Responde: ¿qué dato de originación mueve más el riesgo de caso judicial en Cremil/Casur y en el resto?
 -- Métrica por segmento × variable × tramo (tramos fijos):
 --   tasa_judicial = créditos en embargo/insolvente/descuento_voluntario ÷ créditos del tramo;
 --   tasa_judicial_segmento = misma tasa sobre todo el segmento (referencia).

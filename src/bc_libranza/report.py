@@ -196,7 +196,7 @@ def _state(r: R) -> list[deck.Slide]:
     growth = deck.ChartsSlide(
         f"La cartera creció {growth_pct} en 12 meses y hoy suma {fmt.cop(foto['saldo_capital'])}",
         [_fig(f_orig, "e_desembolsos"), _fig(f_saldo, "e_saldo")],
-        source="Q00, Q01, Q02, Q03",
+        source="Q01, Q02, Q03",
         chapter=CH1,
         insights=[
             f"El saldo pasó de {fmt.cop(last['saldo_hace_12_meses'])} a {fmt.cop(last['saldo_capital'])} en un año: "
@@ -487,6 +487,8 @@ def _problem(r: R) -> list[deck.Slide]:
             f"{fmt.pct(p.loc['Casur', 'saldo_mora_90'] / foto['saldo_mora_90'], 0)} (barras rojas).",
             "Cremil paga a militares retirados y Casur a policías retirados: pensionados más jóvenes, con mesadas "
             "más altas y más obligaciones familiares y financieras.",
+            f"Riesgo a vigilar aunque hoy no genere mora: Colpensiones es el {fmt.pct(p.loc['Colpensiones', 'pct_saldo'], 0)} "
+            "del saldo. Un cambio operativo o normativo en esa sola pagaduría afectaría más de la mitad del recaudo.",
         ],
     )
     perfil = _q(r, "Q12_perfil_por_segmento")
@@ -610,16 +612,16 @@ def _problem(r: R) -> list[deck.Slide]:
             ),
             deck.Kpi(
                 f"{hz.loc[(CC, 12), 'mora90_acumulada'] / hz.loc[(REST, 12), 'mora90_acumulada']:.0f}×",
-                "más rápido se dañan sus créditos que los del resto",
+                "más créditos superan 90 días de mora al mes 12 que en el resto",
             ),
         ],
-        source="Q07, Q10, Q12, Q14",
+        source="Q07, Q10, Q13, Q14",
         chapter=CH2,
         takeaway="El crédito que falla tiene un perfil que se reconoce antes de desembolsar.",
         points_title="El perfil que hay que vigilar",
         points=[
             "Pagaduría: Cremil o Casur",
-            "Edad: menores de 56 años",
+            "Dentro de ellas: menores de 56 años",
             "Deudas en mora en otras entidades",
         ],
         notes=[
@@ -678,15 +680,15 @@ def _plan(r: R) -> list[deck.Slide]:
         pros=[
             f"Ahí está el riesgo: {fmt.pct(b['tasa_judicial_segmento'])} tiene caso judicial vs "
             f"{fmt.pct(b['tasa_judicial_resto'])} en el resto",
-            f"Evita el {fmt.pct(b['pct_saldo_mora90_evitado'], 0)} de la mora con {fmt.pct(b['pct_monto'], 0)} menos "
-            "monto",
+            f"Evita el {fmt.pct(b['pct_saldo_mora90_evitado'], 0)} de la mora ({fmt.cop(b['saldo_mora90_evitado'])}) "
+            f"con {fmt.pct(b['pct_monto'], 0)} menos monto ({fmt.cop(b['monto_no_originado'])})",
             f"Rinde más que subir el corte del score de buró a 375: {fmt.pct(d['pct_monto'], 0)} del monto para evitar "
             f"{fmt.pct(d['pct_saldo_mora90_evitado'], 0)}",
             f"Sin ese segmento, la mora al mes 12 habría sido {fmt.pct(target)} y no {fmt.pct(actual)} (gráfico de abajo)",
         ],
         cons=[
             "Perder clientes → ofrecer plazo más corto o monto menor en vez de rechazar",
-            "Confirmar el efecto → piloto de 3 meses en la mitad del segmento",
+            "Confirmar el efecto → piloto en la mitad del segmento, medido primero con la mora temprana",
             "Rentabilidad del segmento → con la tasa y el costo de fondeo, fijar un precio por riesgo",
         ],
         impact=deck.Kpi(
@@ -696,6 +698,14 @@ def _plan(r: R) -> list[deck.Slide]:
         source="Q15, Q16",
         chapter=CH3,
         notes=[
+            f"EN PESOS: la alerta habría evitado {fmt.cop(b['saldo_mora90_evitado'])} de saldo con más de 90 días "
+            f"dejando de prestar {fmt.cop(b['monto_no_originado'])}. Rechazar solo conviene si el margen neto de esos "
+            f"créditos es menor que {fmt.pct(b['saldo_mora90_evitado'] / b['monto_no_originado'], 0)} del monto "
+            "(y la pérdida real depende de cuánto se recupere). Sin tasa ni costo de fondeo no se puede cerrar la "
+            "cuenta: por eso la alerta manda a comité y propone ajustar plazo, monto o precio antes que rechazar.",
+            "La meta 4,7% → 3,4% supone no aprobar el segmento: es un techo. Si el comité aprueba parte con ajustes, "
+            "el efecto es menor. El piloto se mide primero con la mora de más de 30 días al mes 6 (llega antes) y se "
+            "confirma al mes 12.",
             "RESPALDO DE 'POR QUÉ FUNCIONA' (para preguntas):",
             f"1) {fmt.pct(b['tasa_judicial_segmento'])} vs {fmt.pct(b['tasa_judicial_resto'])} (Q16). En la historia: "
             f"slide de perfil, gráfico de deudas en mora: en Cremil y Casur, {fmt.pct(perfil[('3. $2 a 15 M', CC)])} "
@@ -833,14 +843,14 @@ def _plan(r: R) -> list[deck.Slide]:
         [_fig(f_g, "m_p3_gini", "tall")],
         pros=[
             "El Gini mide de 0% (azar) a 100% (perfecto) qué tan bien un dato separa a los buenos de los malos pagadores",
-            f"El score de buró que usamos hoy llega a {fmt.pct(gi.loc['score_buro', 'gini'], 0)} (barra roja)",
+            f"El score de buró llega a {fmt.pct(gi.loc['score_buro', 'gini'], 0)} (barra roja)",
             f"Datos que ya tenemos llegan más lejos: edad {fmt.pct(gi.loc['edad', 'gini'], 0)}, deuda en otras entidades "
             f"{fmt.pct(gi.loc['deuda_total_buro', 'gini'], 0)}",
             "Un modelo que los combine debe superar al mejor de ellos por separado",
         ],
         cons=[
             "Datos que hay que sumar → solicitudes rechazadas, tasa, consulta judicial y pagos mes a mes",
-            "Tiempo → 3 meses para construirlo y validarlo con cosechas nuevas",
+            "Validación → probarlo en cosechas que no vio antes de usarlo para decidir",
             "Control → revisión trimestral; nunca usar datos sensibles como el género",
         ],
         impact=deck.Kpi(
@@ -931,6 +941,8 @@ def _plan(r: R) -> list[deck.Slide]:
             f"{fmt.pct(b['tasa_judicial_resto'])} que tiene la cartera fuera del segmento de la alerta (consulta Q16).",
             "Meta 4: se define con Riesgo y Operaciones según qué inconsistencias se pueden corregir en la fuente.",
             "Orden sugerido: la alerta es la de menor esfuerzo y mayor impacto; el tablero permite medir las demás.",
+            "Las metas 1 y 2 no se suman: las dos actúan sobre el mismo segmento (Cremil/Casur con mora en otras "
+            "entidades). Una lo filtra al aprobar y la otra detecta el proceso judicial antes de desembolsar.",
             "Los plazos quedan por definir: dependen de validaciones con Riesgo, Operaciones, Legal y Tecnología.",
         ],
     )
@@ -943,7 +955,7 @@ def _plan(r: R) -> list[deck.Slide]:
                 "monto o precio?",
             ),
             (
-                "Autorizar la consulta de procesos judiciales para ese segmento",
+                "Autorizar la consulta de procesos judiciales para los clientes de la alerta",
                 "¿Qué relación tenemos con Cremil y Casur para anticipar embargos y descuentos judiciales?",
             ),
             (
@@ -952,7 +964,7 @@ def _plan(r: R) -> list[deck.Slide]:
             ),
             (
                 f"Hacer seguimiento a la meta: mora > 90 días al mes 12 de {fmt.pct(actual)} a {fmt.pct(target)}",
-                "¿Quién es el dueño de la meta y cómo la reportamos a los inversionistas?",
+                "¿Quién es el dueño de la meta y cómo la reportamos a la Junta y a los fondeadores?",
             ),
         ],
         source="Q15",

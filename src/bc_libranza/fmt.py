@@ -14,14 +14,17 @@ def pct(value: float, decimals: int = 1) -> str:
 
 
 def cop(value: float) -> str:
-    """Pesos con escala legible: billones, miles de millones (mil M) o millones (M)."""
+    """Pesos con escala legible: billones, miles de millones (mil M) o millones (M).
+
+    Usa espacios no separables para que el monto nunca se parta entre dos líneas."""
+    nbsp = " "
     if abs(value) >= 1e12:
-        return "$ " + _co(f"{value / 1e12:,.2f}") + " billones"
+        return "$" + _co(f"{value / 1e12:,.2f}") + nbsp + "billones"
     if abs(value) >= 1e9:
-        return "$ " + _co(f"{value / 1e9:,.1f}") + " mil M"
+        return "$" + _co(f"{value / 1e9:,.1f}") + f"{nbsp}mil{nbsp}M"
     if abs(value) >= 1e6:
-        return "$ " + _co(f"{value / 1e6:,.1f}") + " M"
-    return "$ " + integer(value)
+        return "$" + _co(f"{value / 1e6:,.1f}") + nbsp + "M"
+    return "$" + integer(value)
 
 
 _MONTHS = (
