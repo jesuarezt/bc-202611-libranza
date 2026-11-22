@@ -280,10 +280,53 @@ def _render(prs, slide_data: deck.Slide, number: int) -> None:
                 18,
                 spacing=1.4,
             )
+        case deck.DecisionSlide():
+            _decision(slide, slide_data, _head(slide, slide_data.title, slide_data.chapter) + 6)
         case deck.TableSlide():
             top = _head(slide, slide_data.title, slide_data.chapter)
             _table(slide, slide_data, top)
     _footer(slide, number)
+
+
+def _decision(slide, data: deck.DecisionSlide, top: float) -> None:
+    """Dos columnas: pedido (tarjeta azul oscuro) → pregunta (tarjeta azul claro)."""
+    col_w, arrow_w, row_h, gap = (CONTENT_W - 40) / 2, 40, 86, 12
+    right_x = MARGIN + col_w + arrow_w
+    for x, title in ((MARGIN, data.left_title), (right_x, data.right_title)):
+        _text(slide, x, top, col_w, 16, title.upper(), 13, bold=True, color=PRIMARY)
+    y = top + 28
+    for i, (ask, question) in enumerate(data.rows, start=1):
+        _box(slide, MARGIN, y, col_w, row_h, NAVY)
+        _text(
+            slide,
+            MARGIN + 18,
+            y,
+            30,
+            row_h,
+            str(i),
+            24,
+            bold=True,
+            color=LIGHT,
+            anchor=MSO_ANCHOR.MIDDLE,
+        )
+        _text(
+            slide, MARGIN + 56, y, col_w - 74, row_h, ask, 15, color=WHITE, anchor=MSO_ANCHOR.MIDDLE
+        )
+        _text(
+            slide,
+            MARGIN + col_w,
+            y,
+            arrow_w,
+            row_h,
+            "→",
+            20,
+            color=PRIMARY,
+            align=PP_ALIGN.CENTER,
+            anchor=MSO_ANCHOR.MIDDLE,
+        )
+        _box(slide, right_x, y, col_w, row_h, LIGHT)
+        _text(slide, right_x + 18, y, col_w - 36, row_h, question, 15, anchor=MSO_ANCHOR.MIDDLE)
+        y += row_h + gap
 
 
 def _table(slide, data: deck.TableSlide, top: float) -> None:

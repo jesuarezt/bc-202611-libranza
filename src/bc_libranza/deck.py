@@ -111,6 +111,19 @@ class TextSlide:
 
 
 @dataclass
+class DecisionSlide:
+    """Cierre: cada pedido al Comité junto a la pregunta que hay que responder para lograrlo."""
+
+    title: str
+    rows: list[tuple[str, str]]  # (pedido, pregunta)
+    source: str = ""
+    chapter: str = ""
+    notes: list[str] = field(default_factory=list)  # guion del presentador
+    left_title: str = "Lo que pedimos"
+    right_title: str = "Lo que debemos responder juntos"
+
+
+@dataclass
 class TableSlide:
     title: str
     table: pd.DataFrame
@@ -128,6 +141,7 @@ Slide = (
     | ChartsSlide
     | ProposalSlide
     | TextSlide
+    | DecisionSlide
     | TableSlide
 )
 
@@ -206,6 +220,18 @@ td {{ padding: 7px 12px; border-bottom: 1px solid #E6ECF2; vertical-align: top; 
 table.compact {{ font-size: 11.5px; margin-top: 16px; }} table.compact td {{ padding: 4px 10px; }}
 table.large {{ font-size: 16px; margin-top: 30px; }} table.large td {{ padding: 16px 14px; }}
 table.large th {{ padding: 12px 14px; }}
+.decision {{ display: grid; grid-template-columns: 1fr 40px 1fr; gap: 12px 0; margin-top: 26px;
+  align-items: stretch; }}
+.decision .h {{ font-size: 13px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase;
+  color: {BRAND["primary"]}; }}
+.decision .ask {{ background: {BRAND["navy"]}; color: white; border-radius: 12px;
+  padding: 16px 20px; font-size: 16px; font-weight: 500; line-height: 1.4; display: flex;
+  gap: 14px; align-items: center; }}
+.decision .ask .n {{ font-size: 26px; font-weight: 700; color: {BRAND["light"]}; }}
+.decision .arrow {{ display: flex; align-items: center; justify-content: center; font-size: 22px;
+  color: {BRAND["primary"]}; }}
+.decision .qst {{ background: {BRAND["light"]}; border-radius: 12px; padding: 16px 20px;
+  font-size: 16px; line-height: 1.4; display: flex; align-items: center; }}
 .foot {{ position: absolute; left: 56px; right: 56px; bottom: 18px; display: flex;
   justify-content: space-between; font-size: 10.5px; color: {BRAND["neutral"]}; }}
 """
@@ -304,6 +330,18 @@ def _body(slide: Slide) -> tuple[str, str, str]:
             return "", content, slide.source
         case TextSlide():
             return "", _head(slide.title, slide.chapter) + _bullets(slide.bullets), slide.source
+        case DecisionSlide():
+            cells = (
+                f'<div class="h">{_e(slide.left_title)}</div><div></div>'
+                f'<div class="h">{_e(slide.right_title)}</div>'
+            )
+            for i, (ask, question) in enumerate(slide.rows, start=1):
+                cells += (
+                    f'<div class="ask"><span class="n">{i}</span><span>{_e(ask)}</span></div>'
+                    f'<div class="arrow">→</div><div class="qst">{_e(question)}</div>'
+                )
+            content = _head(slide.title, slide.chapter) + f'<div class="decision">{cells}</div>'
+            return "", content, slide.source
         case TableSlide():
             table = slide.table.to_html(index=False, border=0, escape=True, classes=slide.style)
             return "", _head(slide.title, slide.chapter) + table, slide.source

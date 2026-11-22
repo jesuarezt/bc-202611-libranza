@@ -52,7 +52,7 @@ deuda en mora alta 4,6% vs 1,3%), así que no es solo efecto de la pagaduría.
 
 Por qué no está en el deck: el caso exige que cada cifra se reproduzca con una consulta SQL; un
 modelo entrenado en Python no cumple esa condición. En el deck aparece su traducción reproducible:
-reglas (Q15) y Gini por variable (Q16). En la sustentación se puede mencionar como evidencia de la
+reglas (Q16) y Gini por variable (Q17). En la sustentación se puede mencionar como evidencia de la
 Propuesta 3.
 
 ## 4. Modelos explicativos y predictivos (notebook 07)

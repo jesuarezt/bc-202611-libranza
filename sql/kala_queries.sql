@@ -380,7 +380,70 @@ GROUP BY variable, tramo, segmento
 ORDER BY variable, tramo, segmento;
 
 
--- name: Q13_hazard_por_segmento
+-- name: Q13_factores_riesgo
+-- Responde: ¿qué dato visible al originar mueve más el riesgo de caso judicial?
+-- Métrica por variable × tramo (tramos fijos):
+--   tasa_judicial = créditos en embargo/insolvente/descuento_voluntario ÷ créditos del tramo;
+--   tasa_judicial_cartera = misma tasa sobre toda la cohorte madura (línea de referencia del tornado).
+-- Filtros: cohorte madura (desembolso <= 2026-01-31). Buró sin obligaciones de Kala;
+--   en 'Deuda en mora en otras entidades' se excluyen los créditos sin obligaciones en buró;
+--   en 'Score de buró' se excluyen códigos < 150 o no numéricos (sin dato).
+WITH madura AS (
+  SELECT
+    t.applicant_pension_fund,
+    t.applicant_age,
+    t.applicant_pension_income,
+    SAFE_CAST(t.buro_risk_score AS INT64)                             AS score,
+    IF(t.reason_for_delinquency IN ('embargo', 'insolvente', 'descuento_voluntario'), 1, 0) AS judicial,
+    (SELECT COUNT(*) FROM UNNEST(t.outstanding_loans) AS o
+       WHERE UPPER(o.lender_name) NOT LIKE '%KALA%')                  AS obligaciones_buro,
+    (SELECT SUM(o.total_delinquent_debt) FROM UNNEST(t.outstanding_loans) AS o
+       WHERE UPPER(o.lender_name) NOT LIKE '%KALA%')                  AS deuda_mora_buro
+  FROM `kalaplatform-reporting.external_share.test_head_of_data` AS t
+  WHERE DATE(TIMESTAMP(t.origination_date)) <= DATE '2026-01-31'
+),
+tramos AS (
+  SELECT judicial, 'Pagaduría' AS variable,
+    IF(applicant_pension_fund IN ('Cremil', 'Casur'), '1. Cremil y Casur', '2. Resto de pagadurías') AS tramo
+  FROM madura
+  UNION ALL
+  SELECT judicial, 'Edad al desembolso',
+    CASE WHEN applicant_age < 56 THEN '1. Menos de 56' WHEN applicant_age < 67 THEN '2. 56 a 66'
+         WHEN applicant_age < 75 THEN '3. 67 a 74' ELSE '4. 75 o más' END
+  FROM madura
+  UNION ALL
+  SELECT judicial, 'Deuda en mora en otras entidades',
+    CASE WHEN deuda_mora_buro <= 0 THEN '1. Sin mora' WHEN deuda_mora_buro < 2000000 THEN '2. Menos de $2 M'
+         WHEN deuda_mora_buro < 15000000 THEN '3. $2 a 15 M' ELSE '4. $15 M o más' END
+  FROM madura
+  WHERE obligaciones_buro > 0
+  UNION ALL
+  SELECT judicial, 'Mesada',
+    CASE WHEN applicant_pension_income < 1500000 THEN '1. Menos de $1,5 M'
+         WHEN applicant_pension_income < 2000000 THEN '2. $1,5 a 2 M'
+         WHEN applicant_pension_income < 3000000 THEN '3. $2 a 3 M'
+         WHEN applicant_pension_income < 4000000 THEN '4. $3 a 4 M'
+         ELSE '5. $4 M o más' END
+  FROM madura
+  UNION ALL
+  SELECT judicial, 'Score de buró',
+    CASE WHEN score < 375 THEN '1. Menos de 375' WHEN score < 450 THEN '2. 375 a 449'
+         WHEN score < 540 THEN '3. 450 a 539' WHEN score < 715 THEN '4. 540 a 714' ELSE '5. 715 o más' END
+  FROM madura
+  WHERE score >= 150
+)
+SELECT
+  variable,
+  tramo,
+  COUNT(*)                                     AS creditos,
+  AVG(judicial)                                AS tasa_judicial,
+  (SELECT AVG(judicial) FROM madura)           AS tasa_judicial_cartera
+FROM tramos
+GROUP BY variable, tramo
+ORDER BY variable, tramo;
+
+
+-- name: Q14_hazard_por_segmento
 -- Responde: ¿cuándo se rompe un crédito, y cambia según la pagaduría?
 -- Métricas por segmento (Total cartera / Cremil y Casur / Resto de pagadurías) y MOB t (1–18):
 --   en_riesgo = créditos que no habían llegado a 90+ antes de t y seguían observados en t;
@@ -435,13 +498,13 @@ FROM tabla
 ORDER BY segmento, mob;
 
 
--- name: Q14_escenario_meta
+-- name: Q15_escenario_meta
 -- Responde: ¿cuánto bajaría la mora > 90 días si no se originara el segmento de mayor riesgo?
 -- Métrica por escenario y MOB t (1–18): mora90_acumulada = 1 − Π(1 − hazard) (Kaplan-Meier),
 --   con hazard = créditos que llegan por primera vez a mora >= 90 en t ÷ créditos en riesgo en t.
 -- Escenarios: 'Cartera actual' (todos los créditos) y 'Sin Cremil/Casur con mora en otras entidades'
 --   (excluye créditos de Cremil o Casur con deuda en mora en buró > $2 M, sin obligaciones de Kala;
---   es el segmento de la regla B de Q15).
+--   es el segmento de la regla B de Q16).
 --   creditos = créditos del escenario. Es una simulación hacia atrás, no un pronóstico.
 -- Filtros: cierres MONTH_END + LATEST_MONTH_END sin duplicados; MOB >= 1.
 WITH creditos AS (
@@ -502,7 +565,7 @@ JOIN (SELECT escenario, COUNT(*) AS creditos FROM escenarios GROUP BY escenario)
 ORDER BY escenario, mob;
 
 
--- name: Q15_reglas_originacion
+-- name: Q16_reglas_originacion
 -- Responde: ¿qué regla de originación evita más pérdida sacrificando menos volumen?
 -- Métricas por regla, sobre la cohorte madura (desembolso <= 2026-01-31):
 --   pct_creditos = créditos que la regla habría rechazado ÷ créditos;
@@ -556,7 +619,7 @@ GROUP BY regla
 ORDER BY regla;
 
 
--- name: Q16_gini_por_variable
+-- name: Q17_gini_por_variable
 -- Responde: ¿qué tan bien ordena cada dato de originación a los créditos que terminan mal?
 -- Métrica: Gini = 2·AUC − 1 (AUC de Mann-Whitney, rangos promedio en empates), por variable y
 --   evento. Cada variable se orienta en su dirección de riesgo: score bajo, edad baja, mesada alta,
@@ -615,7 +678,7 @@ GROUP BY evento, variable
 ORDER BY evento, gini DESC;
 
 
--- name: Q17_calidad_datos
+-- name: Q18_calidad_datos
 -- Responde: ¿qué tan confiable es la información y qué reglas de limpieza se aplican?
 -- Una fila por chequeo (en orden fijo) con su conteo; denominador = 29.048 créditos salvo que se indique.
 SELECT orden, chequeo, valor FROM (
@@ -663,7 +726,7 @@ FROM `kalaplatform-reporting.external_share.test_head_of_data`
 ORDER BY orden;
 
 
--- name: Q18_cartera_por_departamento
+-- name: Q19_cartera_por_departamento
 -- Responde: ¿dónde está la cartera y dónde está la mora?
 -- Métricas por departamento al corte 2026-07-31: creditos; saldo_capital; par90 (como en Q01).
 -- Ciudad → departamento: cruce exacto del texto original de applicant_city contra el mapeo
