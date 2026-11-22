@@ -10,6 +10,7 @@
    - *Capa Laboratorio* (notebooks + extracto local): exploración, modelos y validaciones. Si un hallazgo del laboratorio entra al deck, se reescribe como consulta SQL (p. ej. un modelo se traduce en una regla `CASE`).
 2. **Reloj.** Antes: documentos, plan, herramientas, plantillas. Dentro: toda consulta a la tabla y toda conclusión.
 3. **Ética de datos.** Extracto local solo en `data/raw/` (fuera de git), sin imprimir registros individuales, eliminado al cerrar el proceso.
+4. **Marco legal.** Toda recomendación respeta la Ley 1527 de 2012 (tope del 50% del neto, prelación por fecha de radicación, responsabilidad solidaria de la pagaduría, libre escogencia). Detalle, citas y su traducción a reglas de análisis en [marco_normativo.md](marco_normativo.md) (R1–R10, D12–D13, H11–H12).
 
 ## 1. Preguntas de datos (estructura y calidad) — primeros 30 min
 | # | Pregunta | Por qué importa |
@@ -25,6 +26,8 @@
 | D9 | Edad, mesada, plazo, monto: rangos y atípicos | Datos imposibles = fallas de originación |
 | D10 | Prefijos de producto (`PPP`) | Única segmentación por producto |
 | D11 | Pagadurías y ciudades: concentración y escritura | Concentración; viabilidad del mapa |
+| D12 | % de créditos con cuota Kala / mesada > 50% | Inviables por ley (R1): falla de originación |
+| D13 | ¿Kala aparece como acreedor en el buró? | Evitar contar su propia cuota en la carga previa (R8) |
 
 ## 2. Preguntas de negocio
 **Estado de la cartera:** N1 desembolsos y capital vivo, crecimiento · N2 PAR30/PAR90 y tendencia · N3 cosechas recientes vs antiguas a igual MOB.
@@ -57,6 +60,8 @@
 | H8 | Estado de recaudo y días de mora no cuadran | Cruce estado × bucket | Gobierno de datos |
 | H9 | Compra de cartera atrapada en `pendiente_baja_de_tercero` | Causa por producto | Desembolso condicionado a la baja |
 | H10 | El score de buró discrimina poco en esta población | Gini del score vs mala | Score propio (buró + variables de libranza) |
+| H11 | Originar cerca del tope legal del 50% concentra margen tomado/priorizado | Tasa de esas causas por margen residual | Margen residual mínimo como regla de originación |
+| H12 | Parte de la pérdida por pagaduría es legalmente recuperable (art. 6 par. 1) | Saldo en `error_pagaduria`/`restriccion_de_descuentos` por pagaduría | Reclamación formal y gestión de convenios |
 
 ## 5. Catálogo de análisis y gráficos
 Prioridad: **M** = imprescindible en las 4 h · **S** = si el tiempo da · **L** = laboratorio / post-entrega.
